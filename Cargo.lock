@@ -159,7 +159,7 @@ checksum = "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50"
 [[package]]
 name = "arrow"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-arith",
  "arrow-array",
@@ -181,7 +181,7 @@ dependencies = [
 [[package]]
 name = "arrow-arith"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -194,7 +194,7 @@ dependencies = [
 [[package]]
 name = "arrow-array"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "ahash",
  "arrow-buffer",
@@ -213,7 +213,7 @@ dependencies = [
 [[package]]
 name = "arrow-avro"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -236,7 +236,7 @@ dependencies = [
 [[package]]
 name = "arrow-buffer"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "bytes",
  "half",
@@ -247,7 +247,7 @@ dependencies = [
 [[package]]
 name = "arrow-cast"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -268,7 +268,7 @@ dependencies = [
 [[package]]
 name = "arrow-cmp"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -278,7 +278,7 @@ dependencies = [
 [[package]]
 name = "arrow-csv"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-cast",
@@ -292,7 +292,7 @@ dependencies = [
 [[package]]
 name = "arrow-data"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-buffer",
  "arrow-schema",
@@ -304,7 +304,7 @@ dependencies = [
 [[package]]
 name = "arrow-flight"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-arith",
  "arrow-array",
@@ -329,7 +329,7 @@ dependencies = [
 [[package]]
 name = "arrow-ipc"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -344,7 +344,7 @@ dependencies = [
 [[package]]
 name = "arrow-json"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -368,7 +368,7 @@ dependencies = [
 [[package]]
 name = "arrow-ord"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -381,7 +381,7 @@ dependencies = [
 [[package]]
 name = "arrow-row"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -393,7 +393,7 @@ dependencies = [
 [[package]]
 name = "arrow-schema"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "bitflags",
  "serde",
@@ -404,7 +404,7 @@ dependencies = [
 [[package]]
 name = "arrow-select"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "ahash",
  "arrow-array",
@@ -418,7 +418,7 @@ dependencies = [
 [[package]]
 name = "arrow-string"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -4344,7 +4344,7 @@ checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
 [[package]]
 name = "mzstd"
 version = "0.2.17"
-source = "git+https://github.com/Ignalina/mzstd-shadow?branch=speed-dense-sequences#09bfe4d2e500d42ad2033c3b8e407976f1c54c51"
+source = "git+https://github.com/Ignalina/mzstd-shadow?branch=decode-short-offset#b3401a8ba178f0036fd2d59816b2af8c0b20fd20"
 dependencies = [
  "borrowed-buf",
  "branches",
@@ -4731,7 +4731,7 @@ dependencies = [
 [[package]]
 name = "parquet"
 version = "60.2.0"
-source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#37ed46fa3571765919e27687477686a07fb87e14"
+source = "git+https://github.com/Ignalina/arrow-rs-shadow?branch=zstd-mzstd-60.2.0#97ae275b684995a612765fa1f72f4bffafb60a44"
 dependencies = [
  "ahash",
  "arrow-array",
@@ -5114,7 +5114,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6e4d69d0fa3e7f6f9cf6b53a0e83e4fc99ba3586f65ce166cff30bd13bb4ad2"
 dependencies = [
  "heck",
- "itertools 0.15.0",
+ "itertools 0.13.0",
  "log",
  "multimap",
  "petgraph",
@@ -5133,7 +5133,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.15.0",
+ "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",

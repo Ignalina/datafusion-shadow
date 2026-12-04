@@ -165,7 +165,7 @@ log = "^0.4"
 loom = "0.7"
 memchr = "2.8.1"
 # The pure-Rust Zstandard implementation; the arrow and parquet crates use it too.
-mzstd = { version = "0.2.17", git = "https://github.com/Ignalina/mzstd-shadow", branch = "speed-dense-sequences", default-features = false, features = [
+mzstd = { version = "0.2.17", git = "https://github.com/Ignalina/mzstd-shadow", branch = "decode-short-offset", default-features = false, features = [
     "std",
     "compression",
     "decompression",
