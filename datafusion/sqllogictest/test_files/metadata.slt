@@ -1,0 +1,1065 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+##########
+## Tests for tables that has both metadata on each field as well as metadata on
+## the schema itself.
+##########
+
+## Note that table_with_metadata is defined using Rust code
+## in the test harness as there is no way to define schema
+## with metadata in SQL.
+##
+## arrow_metadata() reads the field of its argument from the physical plan at
+## execution time, so these tests observe the metadata of the executed
+## expression, not only the metadata computed during logical planning.
+
+query ITTPT
+select * from table_with_metadata;
+----
+1 NULL NULL 2020-09-08T13:42:29.190855123 no_foo
+NULL bar l_bar 2020-09-08T13:42:29.190855123 no_bar
+3 baz l_baz 2020-09-08T13:42:29.190855123 no_baz
+
+query TTT
+describe table_with_metadata;
+----
+id Int32 YES
+name Utf8 YES
+l_name Utf8 YES
+ts Timestamp(ns) NO
+nonnull_name Utf8 NO
+
+query IT
+select id, name from table_with_metadata;
+----
+1 NULL
+NULL bar
+3 baz
+
+query I rowsort
+SELECT id FROM table_with_metadata
+UNION
+SELECT id FROM table_with_metadata;
+----
+1
+3
+NULL
+
+query I rowsort
+SELECT "data"."id"
+FROM
+  (
+    (SELECT "id" FROM "table_with_metadata")
+      UNION
+    (SELECT "id" FROM "table_with_metadata")
+  ) as "data",
+  (
+    SELECT "id" FROM "table_with_metadata"
+  ) as "samples"
+WHERE "data"."id" = "samples"."id";
+----
+1
+3
+
+
+
+# Regression test: prevent field metadata loss per https://github.com/apache/datafusion/issues/12687
+query I
+select count(distinct name) from table_with_metadata;
+----
+2
+
+# Regression test: prevent field metadata loss per https://github.com/apache/datafusion/issues/12687
+query R
+select approx_median(distinct id) from table_with_metadata;
+----
+2
+
+# Regression test: prevent field metadata loss per https://github.com/apache/datafusion/issues/12687
+statement ok
+select array_agg(distinct id) from table_with_metadata;
+
+query I
+select distinct id from table_with_metadata order by id;
+----
+1
+3
+NULL
+
+query I
+select count(id) from table_with_metadata;
+----
+2
+
+query I
+select count(id) cnt from table_with_metadata group by name order by cnt;
+----
+0
+1
+1
+
+
+
+# Regression test: missing schema metadata, when aggregate on cross join
+query I
+SELECT count("data"."id")
+FROM
+  (
+   SELECT "id" FROM "table_with_metadata"
+  ) as "data",
+  (
+    SELECT "id" FROM "table_with_metadata"
+  ) as "samples";
+----
+6
+
+# Regression test: missing field metadata, from the NULL field on the left side of the union
+query ITT
+(SELECT id, NULL::string as name, l_name FROM "table_with_metadata")
+  UNION
+(SELECT id, name, NULL::string as l_name FROM "table_with_metadata")
+ORDER BY id, name, l_name;
+----
+1 NULL NULL
+3 baz NULL
+3 NULL l_baz
+NULL bar NULL
+NULL NULL l_bar
+
+# Regression test: UNION ALL + optimize_projections pruning unused columns causes
+# metadata loss when one branch has NULL literals (empty metadata) and the other
+# has field metadata. The optimizer prunes unused columns, triggering recompute_schema
+# which rebuilds the Union schema via merge_metadata_for_union. Previously, the
+# metadata intersection used there dropped metadata when any branch had empty metadata
+# (from NULL literals).
+# See https://github.com/apache/datafusion/issues/19049
+query T
+SELECT name FROM (
+  SELECT id, name FROM "table_with_metadata"
+  UNION ALL
+  SELECT NULL::int as id, NULL::string as name
+) GROUP BY name ORDER BY name;
+----
+bar
+baz
+NULL
+
+# Regression test: missing field metadata from left side of the union when right side is chosen
+query T
+select name from (
+  SELECT nonnull_name as name FROM "table_with_metadata"
+  UNION ALL
+  SELECT NULL::string as name
+) group by name order by name;
+----
+no_bar
+no_baz
+no_foo
+NULL
+
+# Regression test: missing schema metadata from union when schema with metadata isn't the first one
+# and also ensure it works fine with multiple unions
+query T
+select name from (
+  SELECT NULL::string as name
+  UNION ALL
+  SELECT nonnull_name as name FROM "table_with_metadata"
+  UNION ALL
+  SELECT NULL::string as name
+) group by name order by name;
+----
+no_bar
+no_baz
+no_foo
+NULL
+
+# Regression test: conflicting field metadata across UNION legs with different
+# nullability. The logical and physical planners must agree on which value wins.
+# See https://github.com/apache/datafusion/issues/26880
+query I rowsort
+SELECT with_metadata(1, 'id', '1') UNION SELECT with_metadata(NULL, 'id', '2');
+----
+1
+NULL
+
+# Same, with the nullable leg first
+query I rowsort
+SELECT with_metadata(NULL, 'id', '2') UNION SELECT with_metadata(1, 'id', '1');
+----
+1
+NULL
+
+# Same, but the unused column `y` is pruned, so recompute_schema rebuilds the
+# Union schema with Union::try_new
+query I rowsort
+SELECT x FROM (
+  SELECT with_metadata(1, 'id', '1') AS x, 1 AS y
+  UNION ALL
+  SELECT with_metadata(NULL, 'id', '2') AS x, 2 AS y
+) GROUP BY x;
+----
+1
+NULL
+
+query P rowsort
+SELECT ts
+FROM ((
+    SELECT now() AS ts
+    FROM table_with_metadata
+) UNION ALL (
+        SELECT ts
+    FROM table_with_metadata
+))
+GROUP BY ts
+ORDER BY ts
+LIMIT 1;
+----
+2020-09-08T13:42:29.190855123
+
+
+
+# distinct (aggregate) alone
+query P
+SELECT
+    DISTINCT ts as dist
+FROM table_with_metadata;
+----
+2020-09-08T13:42:29.190855123
+
+# cast alone
+query D
+SELECT
+    ts::DATE as casted
+FROM table_with_metadata;
+----
+2020-09-08
+2020-09-08
+2020-09-08
+
+# Regression test: CAST should preserve source field metadata
+query DT
+SELECT
+    CAST(ts AS DATE) as casted,
+    arrow_metadata(CAST(ts AS DATE), 'metadata_key')
+FROM table_with_metadata;
+----
+2020-09-08 ts non-nullable field
+2020-09-08 ts non-nullable field
+2020-09-08 ts non-nullable field
+
+# Regression test: CAST preserves metadata on integer column
+query IT
+SELECT
+    CAST(id AS BIGINT) as casted,
+    arrow_metadata(CAST(id AS BIGINT), 'metadata_key')
+FROM table_with_metadata;
+----
+1 the id field
+NULL the id field
+3 the id field
+
+# Regression test: CAST with single-argument arrow_metadata (returns full map)
+query ?
+select arrow_metadata(CAST(id AS BIGINT)) from table_with_metadata limit 1;
+----
+{metadata_key: the id field}
+
+# Regression test: distinct with cast
+query D
+SELECT DISTINCT (ts::DATE) AS dist
+    FROM table_with_metadata;
+----
+2020-09-08
+
+
+
+# count distinct with group by
+query II
+SELECT
+    id AS grp,
+    COUNT(DISTINCT nonnull_name) as dist
+FROM table_with_metadata
+GROUP BY grp
+order by 1 asc nulls last;
+----
+1 1
+3 1
+NULL 1
+
+# count (not distinct) & cast, with group by
+query TI
+SELECT
+    CAST(id AS TEXT) AS grp,
+    COUNT(nonnull_name) as dist
+FROM table_with_metadata
+GROUP BY grp
+order by 1 asc nulls last;
+----
+1 1
+3 1
+NULL 1
+
+# Regression test: count distinct & cast, with group by
+query TI
+SELECT
+    CAST(id AS TEXT) AS grp,
+    COUNT(DISTINCT nonnull_name) as dist
+FROM table_with_metadata
+GROUP BY grp
+order by 1 asc nulls last;
+----
+1 1
+3 1
+NULL 1
+
+# Reproducer for https://github.com/apache/datafusion/issues/18337
+# this query should not get an internal error
+query TI
+SELECT
+  'foo' AS name,
+  COUNT(
+    CASE
+      WHEN prev_value = 'no_bar' AND value = 'no_baz' THEN 1
+      ELSE NULL
+      END
+     ) AS count_rises
+FROM
+  (
+    SELECT
+      nonnull_name as value,
+      LAG(nonnull_name) OVER (ORDER BY ts) AS prev_value
+    FROM
+      table_with_metadata
+);
+----
+foo 1
+
+# Regression test: first_value should preserve metadata
+query IT
+select first_value(id order by id asc nulls last), arrow_metadata(first_value(id order by id asc nulls last), 'metadata_key')
+from table_with_metadata;
+----
+1 the id field
+
+# Regression test: last_value should preserve metadata
+query IT
+select last_value(id order by id asc nulls first), arrow_metadata(last_value(id order by id asc nulls first), 'metadata_key')
+from table_with_metadata;
+----
+3 the id field
+
+# Regression test: nth_value aggregate should preserve metadata
+query IT
+select nth_value(id, 2 order by id asc nulls last), arrow_metadata(nth_value(id, 2 order by id asc nulls last), 'metadata_key')
+from table_with_metadata;
+----
+3 the id field
+
+# Regression test: any_value should preserve metadata
+query T
+select arrow_metadata(any_value(id), 'metadata_key')
+from table_with_metadata;
+----
+the id field
+
+# Regression test: max and min should preserve metadata
+query ITIT
+select
+  max(id), arrow_metadata(max(id), 'metadata_key'),
+  min(id), arrow_metadata(min(id), 'metadata_key')
+from table_with_metadata;
+----
+3 the id field 1 the id field
+
+# Regression test: max and min with GROUP BY (groups accumulator) should preserve metadata
+query ITTT
+select
+  id,
+  arrow_metadata(max(name), 'metadata_key'),
+  arrow_metadata(min(name), 'metadata_key'),
+  max(name)
+from table_with_metadata
+group by id
+order by id asc nulls last;
+----
+1 the name field the name field NULL
+3 the name field the name field baz
+NULL the name field the name field bar
+
+# Regression test: DISTINCT ON should preserve metadata (uses first_value internally)
+query ITTT
+select distinct on (id) id, arrow_metadata(id, 'metadata_key'), name, arrow_metadata(name, 'metadata_key')
+from table_with_metadata order by id asc nulls last;
+----
+1 the id field NULL the name field
+3 the id field baz the name field
+NULL the id field bar the name field
+
+# Regression test: DISTINCT should preserve metadata
+query ITTT
+with res AS (
+  select distinct id, name from table_with_metadata
+)
+select id, arrow_metadata(id, 'metadata_key'), name, arrow_metadata(name, 'metadata_key')
+from res
+order by id asc nulls last;
+----
+1 the id field NULL the name field
+3 the id field baz the name field
+NULL the id field bar the name field
+
+# Regression test: grouped columns should preserve metadata
+query ITTT
+with res AS (
+  select name, count(*), id
+  from table_with_metadata
+  group by id, name
+)
+select id, arrow_metadata(id, 'metadata_key'), name, arrow_metadata(name, 'metadata_key')
+from res
+order by id asc nulls last, name asc nulls last
+----
+1 the id field NULL the name field
+3 the id field baz the name field
+NULL the id field bar the name field
+
+# Test arrow_metadata with single argument (returns Map)
+query ?
+select arrow_metadata(id) from table_with_metadata limit 1;
+----
+{metadata_key: the id field}
+
+# Regression test: TRY_CAST should preserve source field metadata
+query DT
+SELECT
+    TRY_CAST(ts AS DATE) as try_casted,
+    arrow_metadata(TRY_CAST(ts AS DATE), 'metadata_key')
+FROM table_with_metadata;
+----
+2020-09-08 ts non-nullable field
+2020-09-08 ts non-nullable field
+2020-09-08 ts non-nullable field
+
+# Regression test: TRY_CAST preserves metadata on integer column
+query IT
+SELECT
+    TRY_CAST(id AS BIGINT) as try_casted,
+    arrow_metadata(TRY_CAST(id AS BIGINT), 'metadata_key')
+FROM table_with_metadata;
+----
+1 the id field
+NULL the id field
+3 the id field
+
+# Regression test: TRY_CAST preserves metadata even when cast fails (returns NULL)
+query IT
+SELECT
+    TRY_CAST(name AS INT) as try_casted,
+    arrow_metadata(TRY_CAST(name AS INT), 'metadata_key')
+FROM table_with_metadata;
+----
+NULL the name field
+NULL the name field
+NULL the name field
+
+# Regression test: TRY_CAST with single-argument arrow_metadata (returns full map)
+query ?
+select arrow_metadata(TRY_CAST(id AS BIGINT)) from table_with_metadata limit 1;
+----
+{metadata_key: the id field}
+
+# with_metadata: attach a single key and read it back
+query T
+select arrow_metadata(with_metadata(id, 'unit', 'ms'), 'unit') from table_with_metadata limit 1;
+----
+ms
+
+# with_metadata: attach multiple keys in one call
+query ?
+select arrow_metadata(with_metadata(id, 'unit', 'ms', 'source', 'sensor')) from table_with_metadata limit 1;
+----
+{metadata_key: the id field, source: sensor, unit: ms}
+
+# with_metadata: merge with existing field metadata (preserves upstream keys)
+query T
+select arrow_metadata(with_metadata(id, 'unit', 'ms'), 'metadata_key') from table_with_metadata limit 1;
+----
+the id field
+
+# with_metadata: new keys overwrite existing on collision
+query T
+select arrow_metadata(with_metadata(id, 'metadata_key', 'overridden'), 'metadata_key') from table_with_metadata limit 1;
+----
+overridden
+
+# with_metadata: nesting composes (inner keys + outer keys, outer wins on collision)
+query ?
+select arrow_metadata(with_metadata(with_metadata(id, 'a', '1'), 'b', '2')) from table_with_metadata limit 1;
+----
+{a: 1, b: 2, metadata_key: the id field}
+
+# with_metadata: values pass through unchanged
+query I
+select with_metadata(id, 'unit', 'ms') from table_with_metadata order by id nulls last;
+----
+1
+3
+NULL
+
+# with_metadata: error on even arity (missing value for last key)
+statement error with_metadata requires an odd number of arguments
+select with_metadata(id, 'a', '1', 'b') from table_with_metadata;
+
+# with_metadata: error on too few args
+statement error with_metadata requires the input expression plus at least one
+select with_metadata(id) from table_with_metadata;
+
+# with_metadata: error on non-literal key
+statement error with_metadata requires argument 1 \(key\) to be a non-empty constant string
+select with_metadata(id, name, 'v') from table_with_metadata;
+
+# with_metadata: error on empty key
+statement error with_metadata requires argument 1 \(key\) to be a non-empty constant string
+select with_metadata(id, '', 'v') from table_with_metadata;
+
+# with_metadata: empty values are allowed
+query T
+select arrow_metadata(with_metadata(id, 'unit', ''), 'unit') from table_with_metadata limit 1;
+----
+(empty)
+
+# Regression test: window functions should preserve field metadata
+# Test FIRST_VALUE window function preserves metadata
+query IT
+select
+  first_value(id) over (order by id asc nulls last) as fv,
+  arrow_metadata(first_value(id) over (order by id asc nulls last), 'metadata_key') as meta
+from table_with_metadata limit 1;
+----
+1 the id field
+
+# Test MAX and MIN window functions preserve metadata
+query IT
+select
+  max(id) over (order by id asc nulls last) as mx,
+  arrow_metadata(min(id) over (order by id asc nulls last), 'metadata_key') as meta
+from table_with_metadata limit 1;
+----
+1 the id field
+
+# Test LAST_VALUE window function preserves metadata
+query IT
+select
+  last_value(id) over (order by id asc nulls last rows between unbounded preceding and unbounded following) as lv,
+  arrow_metadata(last_value(id) over (order by id asc nulls last rows between unbounded preceding and unbounded following), 'metadata_key') as meta
+from table_with_metadata limit 1;
+----
+NULL the id field
+
+# Test NTH_VALUE window function preserves metadata
+query IT
+select
+  nth_value(id, 2) over (order by id asc nulls last) as nv,
+  arrow_metadata(nth_value(id, 2) over (order by id asc nulls last), 'metadata_key') as meta
+from table_with_metadata limit 1;
+----
+NULL the id field
+
+# Test LEAD window function preserves metadata
+query IT
+select
+  lead(id) over (order by id asc nulls last) as ld,
+  arrow_metadata(lead(id) over (order by id asc nulls last), 'metadata_key') as meta
+from table_with_metadata limit 1;
+----
+3 the id field
+
+# Test LAG window function preserves metadata
+query IT
+select
+  lag(id) over (order by id asc nulls last) as lg,
+  arrow_metadata(lag(id) over (order by id asc nulls last), 'metadata_key') as meta
+from table_with_metadata limit 1;
+----
+NULL the id field
+
+# Regression test: uncorrelated scalar subquery preserves field metadata
+# https://github.com/apache/datafusion/issues/24933
+query IT
+SELECT
+    (SELECT id FROM table_with_metadata WHERE id = 1),
+    arrow_metadata((SELECT id FROM table_with_metadata WHERE id = 1), 'metadata_key');
+----
+1 the id field
+
+query ?
+select arrow_metadata((select id from table_with_metadata where id = 1));
+----
+{metadata_key: the id field}
+
+# Regression test: max and min answered from Parquet statistics should preserve metadata
+statement ok
+COPY (SELECT id FROM table_with_metadata) TO 'test_files/scratch/metadata/min_max.parquet';
+
+statement ok
+SET datafusion.execution.parquet.skip_metadata = false;
+
+statement ok
+CREATE EXTERNAL TABLE min_max_with_metadata STORED AS PARQUET
+LOCATION 'test_files/scratch/metadata/min_max.parquet';
+
+query ITIT
+SELECT
+  max(id), arrow_metadata(max(id), 'metadata_key'),
+  min(id), arrow_metadata(min(id), 'metadata_key')
+FROM min_max_with_metadata;
+----
+3 the id field 1 the id field
+
+query TT
+EXPLAIN SELECT max(id), min(id) FROM min_max_with_metadata;
+----
+logical_plan
+01)Aggregate: groupBy=[[]], aggr=[[max(min_max_with_metadata.id), min(min_max_with_metadata.id)]]
+02)--TableScan: min_max_with_metadata projection=[id]
+physical_plan
+01)ProjectionExec: expr=[3 as max(min_max_with_metadata.id), 1 as min(min_max_with_metadata.id)]
+02)--PlaceholderRowExec
+
+statement ok
+DROP TABLE min_max_with_metadata;
+
+statement ok
+RESET datafusion.execution.parquet.skip_metadata;
+
+# coalesce, nvl, ifnull and nvl2: conflicting extension types are a planning error
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select coalesce(
+  with_metadata(name, 'ARROW:extension:name', 'a.type'),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select nvl2(id,
+  with_metadata(name, 'ARROW:extension:name', 'a.type'),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+# These functions are rewritten to CASE before execution. The tests below
+# observe the field they compute during planning, before that rewrite, through
+# the planning error: the outer coalesce only reports 'a.type' if the inner
+# expression carried it.
+
+# coalesce propagates an extension type its arguments agree on
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select coalesce(
+  coalesce(
+    with_metadata(name, 'ARROW:extension:name', 'a.type'),
+    with_metadata(l_name, 'ARROW:extension:name', 'a.type')),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+# An untyped NULL argument does not block the extension type
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select coalesce(
+  coalesce(NULL, with_metadata(name, 'ARROW:extension:name', 'a.type')),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+# An argument without metadata does not block the extension type of a later argument
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select coalesce(
+  coalesce(upper(name), with_metadata(l_name, 'ARROW:extension:name', 'a.type')),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select coalesce(
+  nvl(with_metadata(name, 'ARROW:extension:name', 'a.type'), l_name),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select coalesce(
+  ifnull(with_metadata(name, 'ARROW:extension:name', 'a.type'), l_name),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+# nvl2 propagates the extension type of its second and third arguments
+statement error Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a\.type' and 'b\.type'
+select coalesce(
+  nvl2(id, with_metadata(name, 'ARROW:extension:name', 'a.type'), l_name),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+
+# The first argument of nvl2 is only tested for NULL; its extension type does not propagate
+query T
+select coalesce(
+  nvl2(with_metadata(id, 'ARROW:extension:name', 'a.type'), name, l_name),
+  with_metadata(l_name, 'ARROW:extension:name', 'b.type'))
+from table_with_metadata;
+----
+NULL
+l_bar
+baz
+
+# CASE merges the metadata of its value branches with the same rules as
+# coalesce: the earlier branch wins for each key, and an extension name is kept
+# together with its parameters. The operand of a simple CASE and the WHEN
+# conditions do not contribute.
+query TTT
+select
+  arrow_metadata(case when id > 1 then name else l_name end, 'metadata_key'),
+  arrow_metadata(case id when 1 then name else l_name end, 'metadata_key'),
+  arrow_metadata(
+    case when id > 1 then cast(name as json) else cast(l_name as json) end,
+    'ARROW:extension:name')
+from table_with_metadata;
+----
+the name field the name field arrow.json
+the name field the name field arrow.json
+the name field the name field arrow.json
+
+statement error
+select case when id > 1
+  then cast(name as json)
+  else with_metadata(l_name, 'ARROW:extension:name', 'b.type') end
+from table_with_metadata;
+----
+DataFusion error: Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'arrow.json' and 'b.type'
+
+
+# A branch without metadata, an untyped NULL ELSE, or no ELSE does not block the
+# extension type of another branch, as for coalesce
+query TTTT
+select
+  arrow_metadata(
+    case when id > 1 then upper(name) else cast(l_name as json) end,
+    'ARROW:extension:name'),
+  arrow_metadata(coalesce(upper(name), cast(l_name as json)), 'ARROW:extension:name'),
+  arrow_metadata(
+    case when id > 1 then cast(name as json) else NULL end,
+    'ARROW:extension:name'),
+  arrow_metadata(case when id > 1 then cast(name as json) end, 'ARROW:extension:name')
+from table_with_metadata;
+----
+arrow.json arrow.json arrow.json arrow.json
+arrow.json arrow.json arrow.json arrow.json
+arrow.json arrow.json arrow.json arrow.json
+
+# A typed NULL ELSE contributes its metadata, including when no row reaches a
+# THEN branch. Each query uses a CASE only once: a repeated expression is
+# computed once in a lower projection, whose field comes from the logical plan.
+query TT
+select
+  arrow_metadata(
+    case when id > 100 then name else cast(NULL as json) end,
+    'ARROW:extension:name'),
+  arrow_metadata(
+    case when id > 100 then upper(name) else cast(NULL as json) end,
+    'ARROW:extension:name')
+from table_with_metadata;
+----
+arrow.json arrow.json
+arrow.json arrow.json
+arrow.json arrow.json
+
+query TT
+select
+  case when id > 100 then name else cast(NULL as json) end,
+  case when id > 100 then upper(name) else cast(NULL as json) end
+from table_with_metadata;
+----
+NULL NULL
+NULL NULL
+NULL NULL
+
+# Coercing the branches to a common type casts a branch to a plain storage type,
+# which drops its extension type and keeps its other metadata
+query TTT
+select
+  arrow_typeof(
+    case when id > 1 then cast(name as json) else arrow_cast(l_name, 'LargeUtf8') end),
+  arrow_metadata(
+    case when id > 1 then cast(name as json) else arrow_cast(l_name, 'LargeUtf8') end,
+    'ARROW:extension:name'),
+  arrow_metadata(
+    case when id > 1 then name else arrow_cast(l_name, 'LargeUtf8') end,
+    'metadata_key')
+from table_with_metadata;
+----
+LargeUtf8 NULL the name field
+LargeUtf8 NULL the name field
+LargeUtf8 NULL the name field
+
+# Nested CASE, and the CASE rewrites of coalesce, nvl, ifnull and nvl2, keep
+# the extension type at execution. The rewrites take different arguments so
+# that they are not one repeated expression.
+query TTTTT
+select
+  arrow_metadata(
+    case when id > 1
+      then case when id > 2 then cast(name as json) end
+      else l_name end,
+    'ARROW:extension:name'),
+  arrow_metadata(coalesce(cast(name as json), l_name), 'ARROW:extension:name'),
+  arrow_metadata(nvl(cast(name as json), upper(l_name)), 'ARROW:extension:name'),
+  arrow_metadata(ifnull(cast(name as json), lower(l_name)), 'ARROW:extension:name'),
+  arrow_metadata(nvl2(id, cast(name as json), l_name), 'ARROW:extension:name')
+from table_with_metadata;
+----
+arrow.json arrow.json arrow.json arrow.json arrow.json
+arrow.json arrow.json arrow.json arrow.json arrow.json
+arrow.json arrow.json arrow.json arrow.json arrow.json
+
+# A CASE with a constant WHEN keeps its extension type when it is simplified:
+# - no ELSE, or a NULL ELSE: the CASE becomes a NULL with the extension type
+# - a branch that is dropped has the extension type: the CASE is kept
+query TTTTT
+select
+  arrow_metadata(
+    case when 1 = 0 then cast(name as json) end,
+    'ARROW:extension:name'),
+  arrow_metadata(
+    case when 1 = 0 then cast(name as json) else NULL end,
+    'ARROW:extension:name'),
+  arrow_metadata(
+    case when 1 = 0 then cast(name as json) else upper(l_name) end,
+    'ARROW:extension:name'),
+  arrow_metadata(
+    case when 1 = 1 then upper(l_name) else cast(name as json) end,
+    'ARROW:extension:name'),
+  arrow_metadata(
+    case when id > 1 then upper(l_name) when 1 = 0 then cast(name as json) end,
+    'ARROW:extension:name')
+from table_with_metadata;
+----
+arrow.json arrow.json arrow.json arrow.json arrow.json
+arrow.json arrow.json arrow.json arrow.json arrow.json
+arrow.json arrow.json arrow.json arrow.json arrow.json
+
+# The same applies to coalesce and nvl2, whose first argument here is never
+# NULL, so their CASE always takes its first branch
+query TT
+select
+  arrow_metadata(
+    coalesce(nonnull_name, cast(name as json)),
+    'ARROW:extension:name'),
+  arrow_metadata(
+    nvl2(nonnull_name, upper(l_name), cast(name as json)),
+    'ARROW:extension:name')
+from table_with_metadata;
+----
+arrow.json arrow.json
+arrow.json arrow.json
+arrow.json arrow.json
+
+# A Boolean CASE is not rewritten to AND/OR when a branch has metadata
+statement ok
+create table bool_with_metadata as
+select
+  id > 1 as p,
+  with_metadata(id < 3, 'ARROW:extension:name', 'a.type') as f
+from table_with_metadata;
+
+query T
+select arrow_metadata(case when p then f end, 'ARROW:extension:name')
+from bool_with_metadata;
+----
+a.type
+a.type
+a.type
+
+statement ok
+drop table bool_with_metadata;
+
+# Tests for coalesce / nvl / ifnull / nvl2 propagate field metadata
+# https://github.com/apache/datafusion/pull/24865
+
+# The tests below use the id, name and l_name columns. Each column carries
+# its own 'metadata_key' entry, so the output of arrow_metadata() shows which
+# argument the result's metadata came from.
+query ITT
+select id, name, l_name from table_with_metadata;
+----
+1 NULL NULL
+NULL bar l_bar
+3 baz l_baz
+
+query ???
+select arrow_metadata(id), arrow_metadata(name), arrow_metadata(l_name)
+from table_with_metadata limit 1;
+----
+{metadata_key: the id field} {metadata_key: the name field} {metadata_key: the l_name field}
+
+# Metadata is merged from the value-contributing arguments; earlier arguments win.
+query TT
+select coalesce(name, l_name), arrow_metadata(coalesce(name, l_name), 'metadata_key')
+from table_with_metadata;
+----
+NULL the name field
+bar the name field
+baz the name field
+
+# An untyped NULL literal argument does not block metadata.
+query TT
+select coalesce(NULL, name), arrow_metadata(coalesce(NULL, name), 'metadata_key')
+from table_with_metadata;
+----
+NULL the name field
+bar the name field
+baz the name field
+
+# An argument without metadata does not block metadata from later arguments.
+query TT
+select coalesce(upper(name), l_name), arrow_metadata(coalesce(upper(name), l_name), 'metadata_key')
+from table_with_metadata;
+----
+NULL the l_name field
+BAR the l_name field
+BAZ the l_name field
+
+# Common extension types are propagated.
+query T
+select arrow_metadata(
+  coalesce(
+    with_metadata(name, 'ARROW:extension:name', 'ext.type'),
+    with_metadata(l_name, 'ARROW:extension:name', 'ext.type')
+  ),
+  'ARROW:extension:name')
+from table_with_metadata limit 1;
+----
+ext.type
+
+# Conflicting extension types are a planning error; see the tests above.
+
+# nvl
+query TT
+select nvl(name, l_name), arrow_metadata(nvl(name, l_name), 'metadata_key')
+from table_with_metadata;
+----
+NULL the name field
+bar the name field
+baz the name field
+
+query T
+select arrow_metadata(ifnull(name, l_name), 'metadata_key') from table_with_metadata limit 1;
+----
+the name field
+
+# nvl2: the result comes from the second or third argument.
+query TT
+select nvl2(id, name, l_name), arrow_metadata(nvl2(id, name, l_name), 'metadata_key')
+from table_with_metadata;
+----
+NULL the name field
+l_bar the name field
+baz the name field
+
+# The first argument of nvl2 is only tested for NULL; its metadata does not leak.
+query T
+select arrow_metadata(
+  nvl2(with_metadata(id, 'ARROW:extension:name', 'test.type'), name, l_name),
+  'ARROW:extension:name')
+from table_with_metadata limit 1;
+----
+NULL
+
+# CASE: metadata is merged from the THEN and ELSE branches; earlier branches win.
+# coalesce, nvl, ifnull and nvl2 are all rewritten to CASE during
+# simplification, so CASE must propagate metadata for them to do so.
+query TT
+select
+  case when name is not null then name else l_name end,
+  arrow_metadata(case when name is not null then name else l_name end, 'metadata_key')
+from table_with_metadata;
+----
+NULL the name field
+bar the name field
+baz the name field
+
+# CASE without ELSE
+query TT
+select
+  case when name is not null then name end,
+  arrow_metadata(case when name is not null then name end, 'metadata_key')
+from table_with_metadata;
+----
+NULL the name field
+bar the name field
+baz the name field
+
+# Simple CASE form
+query TT
+select
+  case id when 1 then name else l_name end,
+  arrow_metadata(case id when 1 then name else l_name end, 'metadata_key')
+from table_with_metadata;
+----
+NULL the name field
+l_bar the name field
+l_baz the name field
+
+# A branch without metadata does not block metadata from later branches.
+query TT
+select
+  case when id is null then upper(name) else l_name end,
+  arrow_metadata(case when id is null then upper(name) else l_name end, 'metadata_key')
+from table_with_metadata;
+----
+NULL the l_name field
+BAR the l_name field
+l_baz the l_name field
+
+# Agreeing extension types are propagated.
+query T
+select arrow_metadata(
+  case when name is not null
+    then with_metadata(name, 'ARROW:extension:name', 'ext.type')
+    else with_metadata(l_name, 'ARROW:extension:name', 'ext.type')
+  end,
+  'ARROW:extension:name')
+from table_with_metadata limit 1;
+----
+ext.type
+
+# Conflicting extension types are a planning error, as for coalesce
+statement error
+select
+  case when name is not null
+    then with_metadata(name, 'ARROW:extension:name', 'a.type')
+    else with_metadata(l_name, 'ARROW:extension:name', 'b.type')
+  end
+from table_with_metadata;
+----
+DataFusion error: Error during planning: Cannot merge field metadata with differing values of 'ARROW:extension:name': 'a.type' and 'b.type'
+
+
+# Metadata on the CASE operand does not transfer to the output
+query T
+select arrow_metadata(
+  case with_metadata(id, 'ARROW:extension:name', 'test.type') when 1 then name else l_name end,
+  'ARROW:extension:name')
+from table_with_metadata limit 1;
+----
+NULL
+
+# Metadata on the WHEN conditions does not transfer to the output.
+query T
+select arrow_metadata(
+  case id when with_metadata(id, 'ARROW:extension:name', 'test.type') then name else l_name end,
+  'ARROW:extension:name')
+from table_with_metadata limit 1;
+----
+NULL
+
+statement ok
+drop table table_with_metadata;
+
+# Test that metadata on conflicting values raises an error.
+# The larger_table has 10 values, smaller_tables 1 value and the fields of each table
+# have conflicting metadata, same key different values See test:context.rs register_conflicting_metadata_tables
+statement error DataFusion error: PhysicalOptimizer rule 'join_selection' failed\. Schema mismatch\.\ncaused by\nInternal error: Schema metadata mismatch: Expected original metadata: \{"metadata_key": "right"\}, got metadata: \{"metadata_key": "left"\}
+select * from larger_table cross join smaller_table;

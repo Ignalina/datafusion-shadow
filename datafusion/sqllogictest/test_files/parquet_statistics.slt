@@ -1,0 +1,544 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+# Tests for statistics in parquet files.
+# Writes data into two files:
+# * test_table/0.parquet
+# * test_table/1.parquet
+#
+# And verifies statistics are correctly calculated for the table
+#
+# NOTE that statistics are ONLY gathered when the table is first created
+# so the table must be recreated to see the effects of the setting
+
+query I
+COPY (values (1), (2), (3))
+TO 'test_files/scratch/parquet_statistics/test_table/0.parquet'
+STORED AS PARQUET;
+----
+3
+
+query I
+COPY (values (3), (4))
+TO 'test_files/scratch/parquet_statistics/test_table/1.parquet'
+STORED AS PARQUET;
+----
+2
+
+statement ok
+set datafusion.explain.physical_plan_only = true;
+
+statement ok
+set datafusion.explain.show_statistics = true;
+
+######
+# By default, the statistics are gathered
+######
+
+# Recreate the table to pick up the current setting
+statement ok
+CREATE EXTERNAL TABLE test_table
+STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/test_table';
+
+query TT
+EXPLAIN SELECT * FROM test_table WHERE column1 = 1;
+----
+physical_plan
+01)FilterExec: column1@0 = 1, statistics=[Rows=Inexact(1), Bytes=Inexact(8), [(Col[0]: Min=Exact(Int64(1)) Max=Exact(Int64(1)) Null=Exact(0) Distinct=Inexact(1) ScanBytes=Inexact(8))]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(4), input_partitions=1, statistics=[Rows=Inexact(3), Bytes=Inexact(24), [(Col[0]: Min=Inexact(Int64(1)) Max=Inexact(Int64(3)) Null=Inexact(0) ScanBytes=Inexact(24))]]
+03)----DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/test_table/0.parquet]]}, projection=[column1], file_type=parquet, predicate=column1@0 = 1, pruning_predicate=column1_null_count@2 != row_count@3 AND column1_min@0 <= 1 AND 1 <= column1_max@1, required_guarantees=[column1 in (1)], statistics=[Rows=Inexact(3), Bytes=Inexact(24), [(Col[0]: Min=Inexact(Int64(1)) Max=Inexact(Int64(3)) Null=Inexact(0) ScanBytes=Inexact(24))]]
+
+# cleanup
+statement ok
+DROP TABLE test_table;
+
+######
+# When the setting is true, statistics are gathered
+######
+
+statement ok
+set datafusion.execution.collect_statistics = true;
+
+# Recreate the table to pick up the current setting
+statement ok
+CREATE EXTERNAL TABLE test_table
+STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/test_table';
+
+query TT
+EXPLAIN SELECT * FROM test_table WHERE column1 = 1;
+----
+physical_plan
+01)FilterExec: column1@0 = 1, statistics=[Rows=Inexact(1), Bytes=Inexact(8), [(Col[0]: Min=Exact(Int64(1)) Max=Exact(Int64(1)) Null=Exact(0) Distinct=Inexact(1) ScanBytes=Inexact(8))]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(4), input_partitions=1, statistics=[Rows=Inexact(3), Bytes=Inexact(24), [(Col[0]: Min=Inexact(Int64(1)) Max=Inexact(Int64(3)) Null=Inexact(0) ScanBytes=Inexact(24))]]
+03)----DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/test_table/0.parquet]]}, projection=[column1], file_type=parquet, predicate=column1@0 = 1, pruning_predicate=column1_null_count@2 != row_count@3 AND column1_min@0 <= 1 AND 1 <= column1_max@1, required_guarantees=[column1 in (1)], statistics=[Rows=Inexact(3), Bytes=Inexact(24), [(Col[0]: Min=Inexact(Int64(1)) Max=Inexact(Int64(3)) Null=Inexact(0) ScanBytes=Inexact(24))]]
+
+# cleanup
+statement ok
+DROP TABLE test_table;
+
+######
+# When the setting is false, the statistics are NOT gathered
+######
+
+statement ok
+set datafusion.execution.collect_statistics = false;
+
+# Recreate the table to pick up the current setting
+statement ok
+CREATE EXTERNAL TABLE test_table
+STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/test_table';
+
+query TT
+EXPLAIN SELECT * FROM test_table WHERE column1 = 1;
+----
+physical_plan
+01)FilterExec: column1@0 = 1, statistics=[Rows=Absent, Bytes=Absent, [(Col[0]: Min=Exact(Int64(1)) Max=Exact(Int64(1)) Null=Exact(0) Distinct=Inexact(1))]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(4), input_partitions=2, statistics=[Rows=Absent, Bytes=Absent, [(Col[0]:)]]
+03)----DataSourceExec: file_groups={2 groups: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/test_table/0.parquet], [WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/test_table/1.parquet]]}, projection=[column1], file_type=parquet, predicate=column1@0 = 1, pruning_predicate=column1_null_count@2 != row_count@3 AND column1_min@0 <= 1 AND 1 <= column1_max@1, required_guarantees=[column1 in (1)], statistics=[Rows=Absent, Bytes=Absent, [(Col[0]:)]]
+
+# cleanup
+statement ok
+DROP TABLE test_table;
+
+######
+# Equality filter NDV=Exact(1) for different numeric types
+######
+
+statement ok
+set datafusion.execution.collect_statistics = true;
+
+query I
+COPY (
+    SELECT
+        arrow_cast(v, 'Int8') AS i8,
+        arrow_cast(v, 'Int64') AS i64,
+        arrow_cast(v + 0.5, 'Float32') AS f32,
+        arrow_cast(v + 0.5, 'Float64') AS f64
+    FROM (VALUES (1), (2), (3), (4), (5)) AS t(v)
+)
+TO 'test_files/scratch/parquet_statistics/typed_table.parquet'
+STORED AS PARQUET;
+----
+5
+
+statement ok
+CREATE EXTERNAL TABLE typed_table (
+    i8 TINYINT,
+    i64 BIGINT,
+    f32 FLOAT,
+    f64 DOUBLE
+) STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/typed_table.parquet';
+
+# Int8 equality
+query TT
+EXPLAIN SELECT i8 FROM typed_table WHERE i8 = 2;
+----
+physical_plan
+01)FilterExec: i8@0 = 2, statistics=[Rows=Inexact(1), Bytes=Inexact(1), [(Col[0]: Min=Exact(Int8(2)) Max=Exact(Int8(2)) Null=Exact(0) Distinct=Inexact(1) ScanBytes=Inexact(1))]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(4), input_partitions=1, statistics=[Rows=Inexact(5), Bytes=Inexact(5), [(Col[0]: Min=Inexact(Int8(1)) Max=Inexact(Int8(5)) Null=Inexact(0) ScanBytes=Inexact(5))]]
+03)----DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/typed_table.parquet]]}, projection=[i8], file_type=parquet, predicate=i8@0 = 2, pruning_predicate=i8_null_count@2 != row_count@3 AND i8_min@0 <= 2 AND 2 <= i8_max@1, required_guarantees=[i8 in (2)], statistics=[Rows=Inexact(5), Bytes=Inexact(5), [(Col[0]: Min=Inexact(Int8(1)) Max=Inexact(Int8(5)) Null=Inexact(0) ScanBytes=Inexact(5))]]
+
+# Int64 equality
+query TT
+EXPLAIN SELECT i64 FROM typed_table WHERE i64 = 2;
+----
+physical_plan
+01)FilterExec: i64@0 = 2, statistics=[Rows=Inexact(1), Bytes=Inexact(8), [(Col[0]: Min=Exact(Int64(2)) Max=Exact(Int64(2)) Null=Exact(0) Distinct=Inexact(1) ScanBytes=Inexact(8))]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(4), input_partitions=1, statistics=[Rows=Inexact(5), Bytes=Inexact(40), [(Col[0]: Min=Inexact(Int64(1)) Max=Inexact(Int64(5)) Null=Inexact(0) ScanBytes=Inexact(40))]]
+03)----DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/typed_table.parquet]]}, projection=[i64], file_type=parquet, predicate=i64@1 = 2, pruning_predicate=i64_null_count@2 != row_count@3 AND i64_min@0 <= 2 AND 2 <= i64_max@1, required_guarantees=[i64 in (2)], statistics=[Rows=Inexact(5), Bytes=Inexact(40), [(Col[0]: Min=Inexact(Int64(1)) Max=Inexact(Int64(5)) Null=Inexact(0) ScanBytes=Inexact(40))]]
+
+# Float32 equality
+query TT
+EXPLAIN SELECT f32 FROM typed_table WHERE f32 = 2.5;
+----
+physical_plan
+01)FilterExec: CAST(f32@0 AS Float64) = 2.5, statistics=[Rows=Inexact(1), Bytes=Inexact(1), [(Col[0]: Min=Exact(Float32(2.5)) Max=Exact(Float32(2.5)) Null=Inexact(0) Distinct=Inexact(1) ScanBytes=Inexact(1))]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(4), input_partitions=1, statistics=[Rows=Inexact(5), Bytes=Inexact(20), [(Col[0]: Min=Inexact(Float32(1.5)) Max=Inexact(Float32(5.5)) Null=Inexact(0) ScanBytes=Inexact(20))]]
+03)----DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/typed_table.parquet]]}, projection=[f32], file_type=parquet, predicate=CAST(f32@2 AS Float64) = 2.5, pruning_predicate=f32_null_count@2 != row_count@3 AND CAST(f32_min@0 AS Float64;N) <= 2.5 AND 2.5 <= CAST(f32_max@1 AS Float64;N), required_guarantees=[], statistics=[Rows=Inexact(5), Bytes=Inexact(20), [(Col[0]: Min=Inexact(Float32(1.5)) Max=Inexact(Float32(5.5)) Null=Inexact(0) ScanBytes=Inexact(20))]]
+
+# Reversed operand order: literal = column (Float64)
+query TT
+EXPLAIN SELECT f64 FROM typed_table WHERE 2.5 = f64;
+----
+physical_plan
+01)FilterExec: f64@0 = 2.5, statistics=[Rows=Inexact(1), Bytes=Inexact(1), [(Col[0]: Min=Exact(Float64(2.5)) Max=Exact(Float64(2.5)) Null=Exact(0) Distinct=Inexact(1) ScanBytes=Inexact(1))]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(4), input_partitions=1, statistics=[Rows=Inexact(5), Bytes=Inexact(40), [(Col[0]: Min=Inexact(Float64(1.5)) Max=Inexact(Float64(5.5)) Null=Inexact(0) ScanBytes=Inexact(40))]]
+03)----DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/typed_table.parquet]]}, projection=[f64], file_type=parquet, predicate=f64@3 = 2.5, pruning_predicate=f64_null_count@2 != row_count@3 AND f64_min@0 <= 2.5 AND 2.5 <= f64_max@1, required_guarantees=[f64 in (2.5)], statistics=[Rows=Inexact(5), Bytes=Inexact(40), [(Col[0]: Min=Inexact(Float64(1.5)) Max=Inexact(Float64(5.5)) Null=Inexact(0) ScanBytes=Inexact(40))]]
+
+statement ok
+DROP TABLE typed_table;
+
+######
+# Wrapping multiplication must not produce empty filter statistics
+######
+
+statement ok
+SET datafusion.execution.target_partitions = 1;
+
+statement ok
+COPY (
+    SELECT CAST(a AS TINYINT) AS a, CAST(b AS TINYINT) AS b
+    FROM (VALUES (0, -3), (20, 7)) AS t(a, b)
+)
+TO 'test_files/scratch/parquet_statistics/mul_wrap.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE mul_wrap STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/mul_wrap.parquet';
+
+# 20 * 7 wraps to -116 in Int8. Overflow in [0,20] * [-3,7] must
+# remain visible to interval analysis, rather than producing [-60,0]
+# and incorrectly concluding that the filter cannot match any rows.
+query III
+SELECT a, b, a * b AS x FROM mul_wrap WHERE a * b < -100;
+----
+20 7 -116
+
+query TT
+EXPLAIN SELECT a, b FROM mul_wrap WHERE a * b < -100;
+----
+physical_plan
+01)FilterExec: a@0 * b@1 < -100, statistics=[Rows=Inexact(2), Bytes=Inexact(4), [(Col[0]: Min=Inexact(Int8(0)) Max=Inexact(Int8(20)) Null=Inexact(0) ScanBytes=Inexact(2)),(Col[1]: Min=Inexact(Int8(-3)) Max=Inexact(Int8(7)) Null=Inexact(0) ScanBytes=Inexact(2))]]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/mul_wrap.parquet]]}, projection=[a, b], file_type=parquet, predicate=a@0 * b@1 < -100, statistics=[Rows=Inexact(2), Bytes=Inexact(4), [(Col[0]: Min=Inexact(Int8(0)) Max=Inexact(Int8(20)) Null=Inexact(0) ScanBytes=Inexact(2)),(Col[1]: Min=Inexact(Int8(-3)) Max=Inexact(Int8(7)) Null=Inexact(0) ScanBytes=Inexact(2))]]
+
+statement ok
+DROP TABLE mul_wrap;
+
+######
+# Division with a zero numerator endpoint must not infer an empty filter
+######
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES (-3, -1), (-2, -1), (0, -2)) AS t(a, b)
+)
+TO 'test_files/scratch/parquet_statistics/div_zero_endpoint.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE div_zero_endpoint STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/div_zero_endpoint.parquet';
+
+# [-3,0] / [-2,-1] must include 2 and 3, rather than being narrowed to [0,1].
+query III
+SELECT a, b, a / b AS q FROM div_zero_endpoint WHERE a / b > 1 ORDER BY a;
+----
+-3 -1 3
+-2 -1 2
+
+query TT
+EXPLAIN SELECT a, b FROM div_zero_endpoint WHERE a / b > 1;
+----
+physical_plan
+01)FilterExec: a@0 / b@1 > 1, statistics=[Rows=Inexact(3), Bytes=Inexact(48), [(Col[0]: Min=Inexact(Int64(-3)) Max=Inexact(Int64(0)) Null=Inexact(0) ScanBytes=Inexact(24)),(Col[1]: Min=Inexact(Int64(-2)) Max=Inexact(Int64(-1)) Null=Inexact(0) ScanBytes=Inexact(24))]]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/div_zero_endpoint.parquet]]}, projection=[a, b], file_type=parquet, predicate=a@0 / b@1 > 1, statistics=[Rows=Inexact(3), Bytes=Inexact(48), [(Col[0]: Min=Inexact(Int64(-3)) Max=Inexact(Int64(0)) Null=Inexact(0) ScanBytes=Inexact(24)),(Col[1]: Min=Inexact(Int64(-2)) Max=Inexact(Int64(-1)) Null=Inexact(0) ScanBytes=Inexact(24))]]
+
+statement ok
+DROP TABLE div_zero_endpoint;
+
+######
+# IN and NOT IN estimate the share of the column's distinct values they name
+######
+
+# The months 1 to 12, ten rows each. Parquet gives no distinct count, so the
+# values from min to max are the distinct values.
+statement ok
+COPY (SELECT CAST(value % 12 + 1 AS INT) AS m FROM generate_series(0, 119))
+TO 'test_files/scratch/parquet_statistics/months.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE months STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/months.parquet';
+
+query TT
+EXPLAIN SELECT m FROM months WHERE m NOT IN (1, 2, 3);
+----
+physical_plan
+01)FilterExec: m@0 NOT IN (SET) ([1, 2, 3]), statistics=[Rows=Inexact(90), Bytes=Inexact(360), [(Col[0]: Min=Inexact(Int32(1)) Max=Inexact(Int32(12)) Null=Exact(0) ScanBytes=Inexact(360))]]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/months.parquet]]}, projection=[m], file_type=parquet, predicate=m@0 NOT IN (SET) ([1, 2, 3]), pruning_predicate=m_null_count@2 != row_count@3 AND (m_min@0 != 1 OR 1 != m_max@1) AND m_null_count@2 != row_count@3 AND (m_min@0 != 2 OR 2 != m_max@1) AND m_null_count@2 != row_count@3 AND (m_min@0 != 3 OR 3 != m_max@1), required_guarantees=[m not in (1, 2, 3)], statistics=[Rows=Inexact(120), Bytes=Inexact(480), [(Col[0]: Min=Inexact(Int32(1)) Max=Inexact(Int32(12)) Null=Inexact(0) ScanBytes=Inexact(480))]]
+
+statement ok
+DROP TABLE months;
+
+######
+# Aggregate statistics through casts
+######
+
+# String extrema do not bound the numeric values after a CAST. These aggregates
+# must not be replaced with casts of the Parquet string min/max statistics.
+statement ok
+SET datafusion.execution.target_partitions = 1;
+
+statement ok
+COPY (SELECT * FROM (VALUES ('1'), ('100'), ('2')) AS t(a))
+TO 'test_files/scratch/parquet_statistics/cast_strings.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE cast_stats_strings STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/cast_strings.parquet';
+
+query II
+SELECT MIN(CAST(a AS INT)), MAX(CAST(a AS INT)) FROM cast_stats_strings;
+----
+1 100
+
+query II
+SELECT MIN(CAST(a AS BIGINT)), MAX(CAST(a AS BIGINT)) FROM cast_stats_strings;
+----
+1 100
+
+statement ok
+DROP TABLE cast_stats_strings;
+
+# Exact Int64 extrema that fit in Int8 preserve the aggregate optimization.
+statement ok
+COPY (SELECT CAST(a AS BIGINT) AS a FROM (VALUES (-128), (0), (127), (NULL)) AS t(a))
+TO 'test_files/scratch/parquet_statistics/cast_ints.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE cast_stats_ints STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/cast_ints.parquet';
+
+query II
+SELECT MIN(CAST(a AS TINYINT)), MAX(CAST(a AS TINYINT)) FROM cast_stats_ints;
+----
+-128 127
+
+statement ok
+SET datafusion.explain.show_statistics = false;
+
+query TT
+EXPLAIN SELECT MIN(CAST(a AS TINYINT)), MAX(CAST(a AS TINYINT)) FROM cast_stats_ints;
+----
+physical_plan
+01)ProjectionExec: expr=[-128 as min(cast_stats_ints.a), 127 as max(cast_stats_ints.a)]
+02)--PlaceholderRowExec
+
+statement ok
+DROP TABLE cast_stats_ints;
+
+# An out-of-range minimum or maximum must prevent aggregate folding and preserve
+# the runtime cast error, even when the other endpoint fits in Int8.
+statement ok
+COPY (SELECT CAST(a AS BIGINT) AS a, CAST(b AS BIGINT) AS b
+      FROM (VALUES (-129, -128), (0, 0), (127, 128), (NULL, NULL)) AS t(a, b))
+TO 'test_files/scratch/parquet_statistics/cast_ints_overflow.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE cast_stats_ints_overflow STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/cast_ints_overflow.parquet';
+
+query error Cast error: Can't cast value -129 to type Int8
+SELECT MIN(CAST(a AS TINYINT)), MAX(CAST(a AS TINYINT)) FROM cast_stats_ints_overflow;
+
+query error Cast error: Can't cast value 128 to type Int8
+SELECT MIN(CAST(b AS TINYINT)), MAX(CAST(b AS TINYINT)) FROM cast_stats_ints_overflow;
+
+query TT
+EXPLAIN SELECT MIN(CAST(a AS TINYINT)), MAX(CAST(a AS TINYINT)) FROM cast_stats_ints_overflow;
+----
+physical_plan
+01)AggregateExec: mode=Single, gby=[], aggr=[min(cast_stats_ints_overflow.a), max(cast_stats_ints_overflow.a)]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/cast_ints_overflow.parquet]]}, projection=[CAST(a@0 AS Int8) as __common_expr_1], file_type=parquet
+
+statement ok
+DROP TABLE cast_stats_ints_overflow;
+
+######
+# Aggregate statistics through projected literals
+######
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 10), (3, 30)) AS t(a, b))
+TO 'test_files/scratch/parquet_statistics/literal_ndv.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE literal_ndv STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/literal_ndv.parquet';
+
+# No row has a = 2, but the filter only estimates its row count.
+query II
+SELECT count(DISTINCT x), count(DISTINCT y)
+FROM (SELECT 1 AS x, 2 AS y FROM literal_ndv WHERE a = 2);
+----
+0 0
+
+# The filter estimates zero rows, but not exactly.
+query II
+SELECT count(DISTINCT x), count(DISTINCT y)
+FROM (SELECT 1 AS x, 2 AS y FROM literal_ndv WHERE a > 100);
+----
+0 0
+
+# An exact positive row count proves each literal is present once.
+query II
+SELECT count(DISTINCT x), count(DISTINCT y)
+FROM (SELECT 1 AS x, 2 AS y FROM literal_ndv);
+----
+1 1
+
+# COUNT(DISTINCT) does not count NULLs.
+query II
+SELECT count(DISTINCT x), count(DISTINCT y)
+FROM (SELECT NULL AS x, 2 AS y FROM literal_ndv);
+----
+0 1
+
+statement ok
+DROP TABLE literal_ndv;
+
+# An exactly empty file has no distinct values.
+statement ok
+COPY (SELECT * FROM (VALUES (1, 10)) AS t(a, b) WHERE a > 100)
+TO 'test_files/scratch/parquet_statistics/literal_ndv_empty.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE literal_ndv_empty STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/literal_ndv_empty.parquet';
+
+query II
+SELECT count(DISTINCT x), count(DISTINCT y)
+FROM (SELECT 1 AS x, 2 AS y FROM literal_ndv_empty);
+----
+0 0
+
+statement ok
+DROP TABLE literal_ndv_empty;
+
+# The years of the date bounds limit the groups of the final aggregate. `d`
+# has no NULLs, but the statistics of `date_part` do not keep the NULL count of
+# `d`, so one NULL group is added to the 7 years. The partial aggregate keeps
+# the input row count.
+statement ok
+COPY (SELECT d FROM unnest(range(DATE '1992-01-02', DATE '1998-12-02', INTERVAL '1' DAY)) AS t(d))
+TO 'test_files/scratch/parquet_statistics/dates.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE date_stats STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/dates.parquet';
+
+statement ok
+SET datafusion.explain.show_statistics = true;
+
+statement ok
+SET datafusion.execution.target_partitions = 2;
+
+query TT
+EXPLAIN SELECT date_part('year', d) AS y, COUNT(*) FROM date_stats GROUP BY y;
+----
+physical_plan
+01)ProjectionExec: expr=[date_part(Utf8("year"),date_stats.d)@0 as y, count(Int64(1))@1 as count(*)], statistics=[Rows=Inexact(8), Bytes=Inexact(96), [(Col[0]: Min=Inexact(Int32(1992)) Max=Inexact(Int32(1998))),(Col[1]:)]]
+02)--AggregateExec: mode=FinalPartitioned, gby=[date_part(Utf8("year"),date_stats.d)@0 as date_part(Utf8("year"),date_stats.d)], aggr=[count(Int64(1))], statistics=[Rows=Inexact(8), Bytes=Inexact(32), [(Col[0]: Min=Inexact(Int32(1992)) Max=Inexact(Int32(1998))),(Col[1]:)]]
+03)----RepartitionExec: partitioning=Hash([date_part(Utf8("year"),date_stats.d)@0], 2), input_partitions=1, statistics=[Rows=Inexact(2526), Bytes=Inexact(10104), [(Col[0]: Min=Inexact(Int32(1992)) Max=Inexact(Int32(1998))),(Col[1]:)]]
+04)------AggregateExec: mode=Partial, gby=[date_part(year, d@0) as date_part(Utf8("year"),date_stats.d)], aggr=[count(Int64(1))], statistics=[Rows=Inexact(2526), Bytes=Inexact(10104), [(Col[0]: Min=Inexact(Int32(1992)) Max=Inexact(Int32(1998))),(Col[1]:)]]
+05)--------DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/dates.parquet]]}, projection=[d], file_type=parquet, statistics=[Rows=Exact(2526), Bytes=Exact(10104), [(Col[0]: Min=Exact(Date32("1992-01-02")) Max=Exact(Date32("1998-12-01")) Null=Exact(0) ScanBytes=Exact(10104))]]
+
+statement ok
+SET datafusion.explain.show_statistics = false;
+
+query II rowsort
+SELECT date_part('year', d) AS y, COUNT(*) FROM date_stats GROUP BY y;
+----
+1992 365
+1993 365
+1994 365
+1995 365
+1996 366
+1997 365
+1998 335
+
+statement ok
+DROP TABLE date_stats;
+
+# The key is nullable but has no NULLs. The partial aggregate keeps the NULL
+# count of the key, so the final aggregate adds no NULL group to the 7 values.
+statement ok
+COPY (SELECT CASE WHEN value < 0 THEN NULL ELSE CAST(value % 7 + 1 AS INT) END AS k FROM range(0, 10000))
+TO 'test_files/scratch/parquet_statistics/nullable_key.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE nullable_key STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/nullable_key.parquet';
+
+statement ok
+SET datafusion.explain.show_statistics = true;
+
+query TT
+EXPLAIN SELECT k, COUNT(*) FROM nullable_key GROUP BY k;
+----
+physical_plan
+01)ProjectionExec: expr=[k@0 as k, count(Int64(1))@1 as count(*)], statistics=[Rows=Inexact(7), Bytes=Inexact(84), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0)),(Col[1]:)]]
+02)--AggregateExec: mode=FinalPartitioned, gby=[k@0 as k], aggr=[count(Int64(1))], statistics=[Rows=Inexact(7), Bytes=Inexact(28), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0)),(Col[1]:)]]
+03)----RepartitionExec: partitioning=Hash([k@0], 2), input_partitions=2, statistics=[Rows=Inexact(10000), Bytes=Inexact(40000), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0)),(Col[1]:)]]
+04)------AggregateExec: mode=Partial, gby=[k@0 as k], aggr=[count(Int64(1))], statistics=[Rows=Inexact(10000), Bytes=Inexact(40000), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0)),(Col[1]:)]]
+05)--------RepartitionExec: partitioning=RoundRobinBatch(2), input_partitions=1, statistics=[Rows=Exact(10000), Bytes=Exact(40000), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0) ScanBytes=Exact(40000))]]
+06)----------DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/nullable_key.parquet]]}, projection=[k], file_type=parquet, statistics=[Rows=Exact(10000), Bytes=Exact(40000), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0) ScanBytes=Exact(40000))]]
+
+# acos can return NaN, which floating-point intervals cannot represent.
+query TT
+EXPLAIN SELECT acos(CAST(k AS DOUBLE) * 100) FROM nullable_key;
+----
+physical_plan
+01)ProjectionExec: expr=[acos(CAST(k@0 AS Float64) * 100) as acos(nullable_key.k * Int64(100))], statistics=[Rows=Exact(10000), Bytes=Exact(80000), [(Col[0]:)]]
+02)--RepartitionExec: partitioning=RoundRobinBatch(2), input_partitions=1, statistics=[Rows=Exact(10000), Bytes=Exact(40000), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0) ScanBytes=Exact(40000))]]
+03)----DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/nullable_key.parquet]]}, projection=[k], file_type=parquet, statistics=[Rows=Exact(10000), Bytes=Exact(40000), [(Col[0]: Min=Exact(Int32(1)) Max=Exact(Int32(7)) Null=Exact(0) ScanBytes=Exact(40000))]]
+
+statement ok
+SET datafusion.explain.show_statistics = false;
+
+statement ok
+DROP TABLE nullable_key;
+
+# Parquet has bounds for size but no distinct count. The LIKE conjunct
+# uses the default selectivity without discarding the size estimate.
+statement ok
+SET datafusion.execution.target_partitions = 1;
+
+statement ok
+SET datafusion.explain.show_statistics = true;
+
+statement ok
+COPY (
+    SELECT CAST(value % 50 + 1 AS INT) AS size,
+           CASE WHEN value % 250 >= 200 THEN 'POLISHED BRASS' ELSE 'STEEL' END AS kind
+    FROM range(1000)
+)
+TO 'test_files/scratch/parquet_statistics/part.parquet' STORED AS PARQUET;
+
+statement ok
+CREATE EXTERNAL TABLE part STORED AS PARQUET
+LOCATION 'test_files/scratch/parquet_statistics/part.parquet';
+
+query TT
+EXPLAIN SELECT size FROM part WHERE size = 15;
+----
+physical_plan
+01)FilterExec: size@0 = 15, statistics=[Rows=Inexact(20), Bytes=Inexact(80), [(Col[0]: Min=Exact(Int32(15)) Max=Exact(Int32(15)) Null=Exact(0) Distinct=Inexact(1) ScanBytes=Inexact(80))]]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/part.parquet]]}, projection=[size], file_type=parquet, predicate=size@0 = 15, pruning_predicate=size_null_count@2 != row_count@3 AND size_min@0 <= 15 AND 15 <= size_max@1, required_guarantees=[size in (15)], statistics=[Rows=Inexact(1000), Bytes=Inexact(4000), [(Col[0]: Min=Inexact(Int32(1)) Max=Inexact(Int32(50)) Null=Inexact(0) ScanBytes=Inexact(4000))]]
+
+query TT
+EXPLAIN SELECT size FROM part WHERE size = 15 AND kind LIKE '%BRASS%';
+----
+physical_plan
+01)FilterExec: size@0 = 15 AND kind@1 LIKE %BRASS%, projection=[size@0], statistics=[Rows=Inexact(4), Bytes=Absent, [(Col[0]: Min=Exact(Int32(15)) Max=Exact(Int32(15)) Null=Exact(0) Distinct=Inexact(1) ScanBytes=Inexact(16))]]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/parquet_statistics/part.parquet]]}, projection=[size, kind], file_type=parquet, predicate=size@0 = 15 AND kind@1 LIKE %BRASS%, pruning_predicate=size_null_count@2 != row_count@3 AND size_min@0 <= 15 AND 15 <= size_max@1, required_guarantees=[size in (15)], statistics=[Rows=Inexact(1000), Bytes=Absent, [(Col[0]: Min=Inexact(Int32(1)) Max=Inexact(Int32(50)) Null=Inexact(0) ScanBytes=Inexact(4000)),(Col[1]: Min=Inexact(Utf8View("POLISHED BRASS")) Max=Inexact(Utf8View("STEEL")) Null=Inexact(0) ScanBytes=Inexact(80))]]
+
+statement ok
+DROP TABLE part;
+
+statement ok
+SET datafusion.execution.target_partitions = 4;
+
+# Config reset
+statement ok
+RESET datafusion.execution.collect_statistics;
+
+statement ok
+RESET datafusion.explain.physical_plan_only;
+
+statement ok
+RESET datafusion.explain.show_statistics;

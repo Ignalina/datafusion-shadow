@@ -1,0 +1,1070 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+# tests for copy command
+statement ok
+create table source_table(col1 integer, col2 varchar) as values (1, 'Foo'), (2, 'Bar');
+
+# Copy to directory as multiple files
+query I
+COPY source_table TO 'test_files/scratch/copy/table/' STORED AS parquet OPTIONS ('format.compression' 'zstd(10)');
+----
+2
+
+# Copy to directory as partitioned files
+query I
+COPY source_table TO 'test_files/scratch/copy/partitioned_table1/' STORED AS parquet PARTITIONED BY (col2) OPTIONS ('format.compression' 'zstd(10)');
+----
+2
+
+# validate multiple partitioned parquet file output
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table1/' PARTITIONED BY (col2);
+
+query IT
+select * from validate_partitioned_parquet order by col1, col2;
+----
+1 Foo
+2 Bar
+
+# Reject NULL partition values instead of writing them into the zero partition.
+statement ok
+CREATE TABLE nullable_partition_source (id INT, p INT) AS VALUES (1, NULL), (2, 0);
+
+statement error DataFusion error: Execution error: NULL values are not supported for partition column 'p'
+COPY nullable_partition_source TO 'test_files/scratch/copy/null_partition/' STORED AS PARQUET PARTITIONED BY (p);
+
+# Nullable partition columns still work when the copied rows contain no NULLs.
+query I
+COPY (SELECT * FROM nullable_partition_source WHERE p IS NOT NULL) TO 'test_files/scratch/copy/non_null_partition/' STORED AS PARQUET PARTITIONED BY (p);
+----
+1
+
+statement ok
+CREATE EXTERNAL TABLE validate_non_null_partition (id INT, p INT)
+STORED AS PARQUET LOCATION 'test_files/scratch/copy/non_null_partition/' PARTITIONED BY (p);
+
+query II
+SELECT id, p FROM validate_non_null_partition;
+----
+2 0
+
+# validate partition paths were actually generated
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet_bar STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table1/col2=Bar';
+
+query I
+select * from validate_partitioned_parquet_bar order by col1;
+----
+2
+
+# Copy to directory as partitioned files
+query I
+COPY (values (1, 'a', 'x'), (2, 'b', 'y'), (3, 'c', 'z')) TO 'test_files/scratch/copy/partitioned_table2/' STORED AS parquet PARTITIONED BY (column2, column3)
+OPTIONS ('format.compression' 'zstd(10)');
+----
+3
+
+# validate multiple partitioned parquet file output
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet2 STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table2/' PARTITIONED BY (column2, column3);
+
+query ITT
+select * from validate_partitioned_parquet2 order by column1,column2,column3;
+----
+1 a x
+2 b y
+3 c z
+
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet_a_x STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table2/column2=a/column3=x';
+
+query I
+select * from validate_partitioned_parquet_a_x order by column1;
+----
+1
+
+# Copy to directory as partitioned files
+query I
+COPY (values ('1', 'a', 'x'), ('2', 'b', 'y'), ('3', 'c', 'z')) TO 'test_files/scratch/copy/partitioned_table3/' STORED AS parquet PARTITIONED BY (column1, column3)
+OPTIONS ('format.compression' 'zstd(10)');
+----
+3
+
+# validate multiple partitioned parquet file output
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet3 STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table3/' PARTITIONED BY (column1, column3);
+
+query TTT
+select column1, column2, column3 from validate_partitioned_parquet3 order by column1,column2,column3;
+----
+1 a x
+2 b y
+3 c z
+
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet_1_x STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table3/column1=1/column3=x';
+
+query T
+select * from validate_partitioned_parquet_1_x order by column2;
+----
+a
+
+# Copy to directory as partitioned files
+query I
+COPY (values (arrow_cast(1, 'Int8'), arrow_cast(2, 'UInt8'), arrow_cast(3, 'Int16'), arrow_cast(4, 'UInt16'),
+        arrow_cast(5, 'Int32'), arrow_cast(6, 'UInt32'), arrow_cast(7, 'Int64'), arrow_cast(8, 'UInt64'),
+        arrow_cast(9.1015625, 'Float16'), arrow_cast(10.1, 'Float32'), arrow_cast(11.1, 'Float64'), 19968::date,
+        arrow_cast(1725235200000, 'Date64'), false, 'x'),
+    (arrow_cast(11, 'Int8'), arrow_cast(22, 'UInt8'), arrow_cast(33, 'Int16'), arrow_cast(44, 'UInt16'),
+         arrow_cast(55, 'Int32'), arrow_cast(66, 'UInt32'), arrow_cast(77, 'Int64'), arrow_cast(88, 'UInt64'),
+         arrow_cast(9.203125, 'Float16'), arrow_cast(10.2, 'Float32'), arrow_cast(11.2, 'Float64'), 19969::date,
+         arrow_cast(1725148800000, 'Date64'), true, 'y')
+)
+TO 'test_files/scratch/copy/partitioned_table5/' STORED AS parquet PARTITIONED BY (column1, column2, column3, column4,
+    column5, column6, column7, column8, column9, column10, column11, column12, column13, column14)
+OPTIONS ('format.compression' 'zstd(10)');
+----
+2
+
+# validate partitioning
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet5 (column1 int, column2 int, column3 int, column4 int, column5 int,
+    column6 int, column7 bigint, column8 bigint, column9 float, column10 float, column11 float, column12 date,
+    column13 date, column14 boolean, column15 varchar) STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table5/' PARTITIONED BY (column1, column2, column3, column4, column5,
+    column6, column7, column8, column9, column10, column11, column12, column13, column14);
+
+query IIIIIIIIRRRDDBT
+select column1, column2, column3, column4, column5, column6, column7, column8, column9, column10, column11, column12,
+    column13, column14, column15 from validate_partitioned_parquet5 order by column1, column2, column3, column4,
+    column5, column6, column7, column8, column9, column10, column11, column12, column13;
+----
+1 2 3 4 5 6 7 8 9.1015625 10.1 11.1 2024-09-02 2024-09-02 false x
+11 22 33 44 55 66 77 88 9.203125 10.2 11.2 2024-09-03 2024-09-01 true y
+
+
+statement ok
+create table test ("'test'" varchar, "'test2'" varchar, "'test3'" varchar);
+
+query I
+insert into test VALUES ('a', 'x', 'aa'), ('b','y', 'bb'), ('c', 'z', 'cc')
+----
+3
+
+query T
+select "'test'" from test order by 1
+----
+a
+b
+c
+
+# Quoted partition column names keep their exact spelling
+query I
+copy test to 'test_files/scratch/copy/escape_quote/' STORED AS PARQUET PARTITIONED BY ("'test2'", "'test3'");
+----
+3
+
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_escape_quote STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/escape_quote/' PARTITIONED BY ("'test2'", "'test3'");
+
+query TTT
+select "'test'", "'test2'", "'test3'" from validate_partitioned_escape_quote order by 1
+----
+a x aa
+b y bb
+c z cc
+
+# Unquoted partition column names are normalized like other identifiers
+query I
+COPY source_table TO 'test_files/scratch/copy/partitioned_upper_ident/' STORED AS PARQUET PARTITIONED BY (COL2);
+----
+2
+
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_upper_ident STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_upper_ident/' PARTITIONED BY (COL2);
+
+query IT
+select col1, col2 from validate_partitioned_upper_ident order by col1
+----
+1 Foo
+2 Bar
+
+# Quoted mixed-case partition column names match the directory keys exactly
+query I
+COPY (SELECT col1 AS "Id", col2 AS "Part" FROM source_table) TO 'test_files/scratch/copy/partitioned_mixed_case/' STORED AS PARQUET PARTITIONED BY ("Part");
+----
+2
+
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_mixed_case STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_mixed_case/' PARTITIONED BY ("Part");
+
+query IT
+select "Id", "Part" from validate_partitioned_mixed_case order by "Id"
+----
+1 Foo
+2 Bar
+
+query TT
+EXPLAIN COPY source_table TO 'test_files/scratch/copy/table/' STORED AS PARQUET OPTIONS ('format.compression' 'zstd(10)');
+----
+logical_plan
+01)CopyTo: format=parquet output_url=test_files/scratch/copy/table/ options: (format.compression zstd(10))
+02)--TableScan: source_table projection=[col1, col2]
+physical_plan
+01)DataSinkExec: sink=ParquetSink(file_groups=[])
+02)--DataSourceExec: partitions=1, partition_sizes=[1]
+
+# Error case
+query error DataFusion error: Invalid or Unsupported Configuration: Format not explicitly set and unable to get file extension! Use STORED AS to define file format.
+EXPLAIN COPY source_table to 'test_files/scratch/copy/table/'
+
+query TT
+EXPLAIN COPY source_table to 'test_files/scratch/copy/table/' STORED AS PARQUET
+----
+logical_plan
+01)CopyTo: format=parquet output_url=test_files/scratch/copy/table/ options: ()
+02)--TableScan: source_table projection=[col1, col2]
+physical_plan
+01)DataSinkExec: sink=ParquetSink(file_groups=[])
+02)--DataSourceExec: partitions=1, partition_sizes=[1]
+
+# Verify ParquetSink exposes rows_written, bytes_written, and elapsed_compute metrics
+# Use a query with Sort and Projection to verify metrics across all operators
+query TT
+EXPLAIN ANALYZE COPY (SELECT col1, upper(col2) AS col2_upper FROM source_table ORDER BY col1) TO 'test_files/scratch/copy/table_metrics/' STORED AS PARQUET;
+----
+Plan with Metrics
+01)DataSinkExec: sink=ParquetSink(file_groups=[]), metrics=[elapsed_compute=<slt:ignore>, bytes_written=<slt:ignore>, rows_written=2]
+02)--SortExec: expr=[col1@0 ASC NULLS LAST], preserve_partitioning=[false], metrics=[output_rows=2, elapsed_compute=<slt:ignore>, output_bytes=<slt:ignore>, output_batches=<slt:ignore>, spill_count=0, spilled_bytes=0.0 B, spilled_rows=0]
+03)----ProjectionExec: expr=[col1@0 as col1, upper(col2@1) as col2_upper], metrics=[output_rows=2, elapsed_compute=<slt:ignore>, output_bytes=<slt:ignore>, output_batches=1, expr_0_eval_time=<slt:ignore>, expr_1_eval_time=<slt:ignore>]
+04)------DataSourceExec: partitions=1, partition_sizes=[1], metrics=[]
+
+# Copy to directory as partitioned files with keep_partition_by_columns enabled
+query I
+COPY (values ('1', 'a'), ('2', 'b'), ('3', 'c')) TO 'test_files/scratch/copy/partitioned_table4/' STORED AS parquet PARTITIONED BY (column1)
+OPTIONS (execution.keep_partition_by_columns true);
+----
+3
+
+# validate generated file contains tables
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet4 STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table4/column1=1/*.parquet';
+
+query TT
+select column1, column2 from validate_partitioned_parquet4 order by column1,column2;
+----
+1 a
+
+# The files written above physically contain the partition column (because
+# keep_partition_by_columns was enabled), so a hive-partitioned table over the
+# whole directory must not end up with that column twice.
+# See https://github.com/apache/datafusion/issues/17420
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet4_hive STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table4/' PARTITIONED BY (column1);
+
+query TT
+select column1, column2 from validate_partitioned_parquet4_hive order by column1, column2;
+----
+1 a
+2 b
+3 c
+
+# Same directory, but letting the factory infer the hive partitions from the path
+statement ok
+CREATE EXTERNAL TABLE validate_partitioned_parquet4_inferred STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/partitioned_table4/';
+
+query TT
+select column1, column2 from validate_partitioned_parquet4_inferred order by column1, column2;
+----
+1 a
+2 b
+3 c
+
+# Copy more files to directory via query
+query I
+COPY (select * from source_table UNION ALL select * from source_table) to 'test_files/scratch/copy/table/' STORED AS PARQUET;
+----
+4
+
+# validate multiple parquet file output
+statement ok
+CREATE EXTERNAL TABLE validate_parquet STORED AS PARQUET LOCATION 'test_files/scratch/copy/table/';
+
+query IT
+select * from validate_parquet;
+----
+1 Foo
+2 Bar
+1 Foo
+2 Bar
+1 Foo
+2 Bar
+
+query I
+copy (values (struct(timestamp '2021-01-01 01:00:01', 1)), (struct(timestamp '2022-01-01 01:00:01', 2)),
+(struct(timestamp '2023-01-03 01:00:01', 3)), (struct(timestamp '2024-01-01 01:00:01', 4)))
+to 'test_files/scratch/copy/table_nested2/' STORED AS PARQUET;
+----
+4
+
+statement ok
+CREATE EXTERNAL TABLE validate_parquet_nested2 STORED AS PARQUET LOCATION 'test_files/scratch/copy/table_nested2/';
+
+query ?
+select * from validate_parquet_nested2;
+----
+{c0: 2021-01-01T01:00:01, c1: 1}
+{c0: 2022-01-01T01:00:01, c1: 2}
+{c0: 2023-01-03T01:00:01, c1: 3}
+{c0: 2024-01-01T01:00:01, c1: 4}
+
+query I
+COPY
+(values (struct ('foo', (struct ('foo', make_array(struct('a',1), struct('b',2))))), make_array(timestamp '2023-01-01 01:00:01',timestamp '2023-01-01 01:00:01')),
+(struct('bar', (struct ('foo', make_array(struct('aa',10), struct('bb',20))))), make_array(timestamp '2024-01-01 01:00:01', timestamp '2024-01-01 01:00:01')))
+to 'test_files/scratch/copy/table_nested/' STORED AS PARQUET;
+----
+2
+
+statement ok
+CREATE EXTERNAL TABLE validate_parquet_nested STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/table_nested/';
+
+query ??
+select * from validate_parquet_nested;
+----
+{c0: foo, c1: {c0: foo, c1: [{c0: a, c1: 1}, {c0: b, c1: 2}]}} [2023-01-01T01:00:01, 2023-01-01T01:00:01]
+{c0: bar, c1: {c0: foo, c1: [{c0: aa, c1: 10}, {c0: bb, c1: 20}]}} [2024-01-01T01:00:01, 2024-01-01T01:00:01]
+
+query I
+copy (values ([struct('foo', 1), struct('bar', 2)]))
+to 'test_files/scratch/copy/array_of_struct/'
+STORED AS PARQUET;
+----
+1
+
+statement ok
+CREATE EXTERNAL TABLE validate_array_of_struct
+STORED AS PARQUET LOCATION 'test_files/scratch/copy/array_of_struct/';
+
+query ?
+select * from validate_array_of_struct;
+----
+[{c0: foo, c1: 1}, {c0: bar, c1: 2}]
+
+query I
+copy (values (struct('foo', [1,2,3], struct('bar', [2,3,4]))))
+to 'test_files/scratch/copy/struct_with_array/' STORED AS PARQUET;
+----
+1
+
+statement ok
+CREATE EXTERNAL TABLE validate_struct_with_array
+STORED AS PARQUET LOCATION 'test_files/scratch/copy/struct_with_array/';
+
+query ?
+select * from validate_struct_with_array;
+----
+{c0: foo, c1: [1, 2, 3], c2: {c0: bar, c1: [2, 3, 4]}}
+
+
+# Copy parquet with all supported statement overrides
+query I
+COPY source_table
+TO 'test_files/scratch/copy/table_with_options/'
+STORED AS PARQUET
+OPTIONS (
+'format.compression' snappy,
+'format.compression::col1' 'zstd(5)',
+'format.compression::col2' snappy,
+'format.max_row_group_size' 12345,
+'format.max_row_group_bytes' 2048,
+'format.data_pagesize_limit' 1234,
+'format.write_batch_size' 1234,
+'format.writer_version' 2.0,
+'format.dictionary_page_size_limit' 123,
+'format.created_by' 'DF copy.slt',
+'format.column_index_truncate_length' 123,
+'format.data_page_row_count_limit' 1234,
+'format.bloom_filter_on_read' true,
+'format.bloom_filter_enabled::col1' false,
+'format.bloom_filter_fpp::col2' 0.456,
+'format.bloom_filter_ndv::col2' 456,
+'format.encoding' plain,
+'format.encoding::col1' DELTA_BINARY_PACKED,
+'format.dictionary_enabled::col2' true,
+'format.dictionary_enabled' false,
+'format.statistics_enabled' page,
+'format.statistics_enabled::col2' none,
+'format.bloom_filter_fpp' 0.001,
+'format.bloom_filter_ndv' 100,
+'format.metadata::key' 'value'
+)
+----
+2
+
+# ALP encoding is accepted for floating-point columns.
+query I
+COPY (
+    VALUES (CAST(1.25 AS DOUBLE)), (CAST(2.5 AS DOUBLE)), (CAST(3.75 AS DOUBLE))
+)
+TO 'test_files/scratch/copy/alp/' STORED AS PARQUET
+OPTIONS ('format.encoding' 'alp', 'format.dictionary_enabled' false);
+----
+3
+
+statement ok
+CREATE EXTERNAL TABLE validate_alp
+STORED AS PARQUET LOCATION 'test_files/scratch/copy/alp/';
+
+query R rowsort
+SELECT column1 FROM validate_alp;
+----
+1.25
+2.5
+3.75
+
+# valid vs invalid metadata
+
+# accepts map with a single entry
+statement ok
+COPY source_table
+TO 'test_files/scratch/copy/table_with_metadata/'
+STORED AS PARQUET
+OPTIONS (
+    'format.metadata::key' 'value'
+)
+
+# accepts multiple entries (on different keys)
+statement ok
+COPY source_table
+TO 'test_files/scratch/copy/table_with_metadata/'
+STORED AS PARQUET
+OPTIONS (
+    'format.metadata::key1' '',
+    'format.metadata::key2' 'value',
+    'format.metadata::key3' 'value with spaces',
+    'format.metadata::key4' 'value with special chars :: :'
+)
+
+# accepts multiple entries with the same key (will overwrite)
+statement ok
+COPY source_table
+TO 'test_files/scratch/copy/table_with_metadata/'
+STORED AS PARQUET
+OPTIONS (
+    'format.metadata::key1' 'value',
+    'format.metadata::key1' 'value'
+)
+
+# errors if key is missing
+statement error DataFusion error: Invalid or Unsupported Configuration: Invalid metadata key provided, missing key in metadata::<key>
+COPY source_table
+TO 'test_files/scratch/copy/table_with_metadata/'
+STORED AS PARQUET
+OPTIONS (
+    'format.metadata::' 'value'
+)
+
+# errors if key contains internal '::'
+statement error DataFusion error: Invalid or Unsupported Configuration: Invalid metadata key provided, found too many '::' in "metadata::key::extra"
+COPY source_table
+TO 'test_files/scratch/copy/table_with_metadata/'
+STORED AS PARQUET
+OPTIONS (
+    'format.metadata::key::extra' 'value'
+)
+
+# errors for invalid property (not stating `format.metadata`)
+statement error DataFusion error: Invalid or Unsupported Configuration: Config value "wrong-metadata" not found on ParquetColumnOptions
+COPY source_table
+TO 'test_files/scratch/copy/table_with_metadata/'
+STORED AS PARQUET
+OPTIONS (
+    'format.wrong-metadata::key' 'value'
+)
+
+
+# validate multiple parquet file output with all options set
+statement ok
+CREATE EXTERNAL TABLE validate_parquet_with_options STORED AS PARQUET LOCATION 'test_files/scratch/copy/table_with_options/';
+
+query IT
+select * from validate_parquet_with_options;
+----
+1 Foo
+2 Bar
+
+# Copy from table to single file
+query I
+COPY source_table to 'test_files/scratch/copy/table.parquet';
+----
+2
+
+# validate single parquet file output
+statement ok
+CREATE EXTERNAL TABLE validate_parquet_single STORED AS PARQUET LOCATION 'test_files/scratch/copy/table.parquet';
+
+query IT
+select * from validate_parquet_single;
+----
+1 Foo
+2 Bar
+
+# copy 0 rows to a single parquet file output
+query I
+COPY (SELECT 1 AS id WHERE FALSE) TO 'test_files/scratch/copy/table_no_rows.parquet';
+----
+0
+
+statement ok
+CREATE EXTERNAL TABLE validate_parquet_single_no_rows STORED AS PARQUET LOCATION 'test_files/scratch/copy/table_no_rows.parquet';
+
+# validate the parquet file contains 0 rows.
+query I
+SELECT count(id) FROM validate_parquet_single_no_rows;
+----
+0
+
+# copy from table to folder of compressed json files
+query I
+COPY source_table  to 'test_files/scratch/copy/table_json_gz' STORED AS JSON OPTIONS ('format.compression' gzip);
+----
+2
+
+# validate folder of csv files
+statement ok
+CREATE EXTERNAL TABLE validate_json_gz STORED AS json LOCATION 'test_files/scratch/copy/table_json_gz' OPTIONS ('format.compression' 'gzip');
+
+query IT
+select * from validate_json_gz;
+----
+1 Foo
+2 Bar
+
+# copy from table to folder of compressed csv files
+query I
+COPY source_table  to 'test_files/scratch/copy/table_csv' STORED AS CSV OPTIONS ('format.has_header' false, 'format.compression' gzip);
+----
+2
+
+# validate folder of csv files
+statement ok
+CREATE EXTERNAL TABLE validate_csv STORED AS csv LOCATION 'test_files/scratch/copy/table_csv' OPTIONS ('format.has_header' false, 'format.compression' gzip);
+
+query IT
+select * from validate_csv;
+----
+1 Foo
+2 Bar
+
+# Copy from table to single csv
+query I
+COPY source_table  to 'test_files/scratch/copy/table.csv' OPTIONS ('format.has_header' false);
+----
+2
+
+# Validate single csv output
+statement ok
+CREATE EXTERNAL TABLE validate_single_csv STORED AS csv LOCATION 'test_files/scratch/copy/table.csv' OPTIONS ('format.has_header' 'false');
+
+query IT
+select * from validate_single_csv;
+----
+1 Foo
+2 Bar
+
+# Copy from table to folder of json
+query I
+COPY source_table to 'test_files/scratch/copy/table_json' STORED AS JSON;
+----
+2
+
+# Validate json output
+statement ok
+CREATE EXTERNAL TABLE validate_json STORED AS json LOCATION 'test_files/scratch/copy/table_json';
+
+query IT
+select * from validate_json;
+----
+1 Foo
+2 Bar
+
+# Copy from table to single json file
+query I
+COPY source_table  to 'test_files/scratch/copy/table.json' STORED AS JSON ;
+----
+2
+
+# Validate single JSON file`
+statement ok
+CREATE EXTERNAL TABLE validate_single_json STORED AS json LOCATION 'test_files/scratch/copy/table_json';
+
+query IT
+select * from validate_single_json;
+----
+1 Foo
+2 Bar
+
+# COPY csv files with all options set
+query I
+COPY source_table
+to 'test_files/scratch/copy/table_csv_with_options'
+STORED AS CSV OPTIONS (
+'format.has_header' true,
+'format.compression' uncompressed,
+'format.datetime_format' '%FT%H:%M:%S.%9f',
+'format.delimiter' ';',
+'format.null_value' 'NULLVAL');
+----
+2
+
+# Validate single csv output
+statement ok
+CREATE EXTERNAL TABLE validate_csv_with_options
+STORED AS csv
+LOCATION 'test_files/scratch/copy/table_csv_with_options';
+
+query T
+select * from validate_csv_with_options;
+----
+1;Foo
+2;Bar
+
+# Copy from table to single arrow file
+query I
+COPY source_table to 'test_files/scratch/copy/table.arrow' STORED AS ARROW;
+----
+2
+
+# Validate single csv output
+statement ok
+CREATE EXTERNAL TABLE validate_arrow_file
+STORED AS arrow
+LOCATION 'test_files/scratch/copy/table.arrow';
+
+query IT
+select * from validate_arrow_file;
+----
+1 Foo
+2 Bar
+
+# Copy from dict encoded values to single arrow file
+query I
+COPY (values
+('c', arrow_cast('foo', 'Dictionary(Int32, Utf8)')), ('d', arrow_cast('bar', 'Dictionary(Int32, Utf8)')))
+to 'test_files/scratch/copy/table_dict.arrow' STORED AS ARROW;
+----
+2
+
+# Validate single csv output
+statement ok
+CREATE EXTERNAL TABLE validate_arrow_file_dict
+STORED AS arrow
+LOCATION 'test_files/scratch/copy/table_dict.arrow';
+
+query TT
+select * from validate_arrow_file_dict;
+----
+c foo
+d bar
+
+# Copy from table to folder of json
+query I
+COPY source_table to 'test_files/scratch/copy/table_arrow' STORED AS ARROW;
+----
+2
+
+# Validate json output
+statement ok
+CREATE EXTERNAL TABLE validate_arrow STORED AS arrow LOCATION 'test_files/scratch/copy/table_arrow';
+
+query IT
+select * from validate_arrow;
+----
+1 Foo
+2 Bar
+
+# Copy to arrow file with zstd compression
+query I
+COPY source_table to 'test_files/scratch/copy/table_zstd.arrow' STORED AS ARROW OPTIONS ('format.compression' 'zstd');
+----
+2
+
+statement ok
+CREATE EXTERNAL TABLE validate_arrow_zstd
+STORED AS arrow
+LOCATION 'test_files/scratch/copy/table_zstd.arrow';
+
+query IT
+select * from validate_arrow_zstd;
+----
+1 Foo
+2 Bar
+
+# Copy to arrow file with no compression
+query I
+COPY source_table to 'test_files/scratch/copy/table_uncompressed.arrow' STORED AS ARROW OPTIONS ('format.compression' 'uncompressed');
+----
+2
+
+statement ok
+CREATE EXTERNAL TABLE validate_arrow_uncompressed
+STORED AS arrow
+LOCATION 'test_files/scratch/copy/table_uncompressed.arrow';
+
+query IT
+select * from validate_arrow_uncompressed;
+----
+1 Foo
+2 Bar
+
+# Copy to arrow file with an invalid compression codec
+query error DataFusion error: Invalid or Unsupported Configuration: Invalid Arrow IPC compression type: snappy\. Expected one of: uncompressed, lz4_frame, zstd
+COPY source_table to 'test_files/scratch/copy/table_invalid_compression.arrow' STORED AS ARROW OPTIONS ('format.compression' 'snappy');
+
+# Copy to arrow file with zstd compression and an explicit compression level
+query I
+COPY source_table to 'test_files/scratch/copy/table_zstd_level.arrow' STORED AS ARROW OPTIONS ('format.compression' 'zstd', 'format.compression_level' '15');
+----
+2
+
+statement ok
+CREATE EXTERNAL TABLE validate_arrow_zstd_level
+STORED AS arrow
+LOCATION 'test_files/scratch/copy/table_zstd_level.arrow';
+
+query IT
+select * from validate_arrow_zstd_level;
+----
+1 Foo
+2 Bar
+
+# compression_level is not supported outside of zstd
+query error DataFusion error: Arrow error: Invalid argument error: LZ4 Frame compression does not support configurable compression levels
+COPY source_table to 'test_files/scratch/copy/table_lz4_level.arrow' STORED AS ARROW OPTIONS ('format.compression' 'lz4_frame', 'format.compression_level' '5');
+
+# Copy to arrow file with a non-default byte alignment
+query I
+COPY source_table to 'test_files/scratch/copy/table_alignment.arrow' STORED AS ARROW OPTIONS ('format.alignment' '32');
+----
+2
+
+statement ok
+CREATE EXTERNAL TABLE validate_arrow_alignment
+STORED AS arrow
+LOCATION 'test_files/scratch/copy/table_alignment.arrow';
+
+query IT
+select * from validate_arrow_alignment;
+----
+1 Foo
+2 Bar
+
+# alignment must be one of 8, 16, 32, or 64
+query error DataFusion error: Arrow error: Invalid argument error: Alignment should be 8, 16, 32, or 64\.
+COPY source_table to 'test_files/scratch/copy/table_bad_alignment.arrow' STORED AS ARROW OPTIONS ('format.alignment' '10');
+
+# Format Options Support without the 'format.' prefix
+
+# Copy with format options for Parquet without the 'format.' prefix
+query I
+COPY source_table TO 'test_files/scratch/copy/format_table.parquet'
+OPTIONS (
+    compression snappy,
+    'compression::col1' 'zstd(5)'
+);
+----
+2
+
+# Copy with format options for JSON without the 'format.' prefix
+query I
+COPY source_table  to 'test_files/scratch/copy/format_table'
+STORED AS JSON OPTIONS (compression gzip);
+----
+2
+
+# Copy with format options for CSV without the 'format.' prefix
+query I
+COPY source_table to 'test_files/scratch/copy/format_table.csv'
+OPTIONS (
+    has_header false,
+    compression xz,
+    datetime_format '%FT%H:%M:%S.%9f',
+    delimiter ';',
+    null_value 'NULLVAL'
+);
+----
+2
+
+# Copy with unknown format options without the 'format.' prefix to ensure error is sensible
+query error DataFusion error: Invalid or Unsupported Configuration: Config value "unknown_option" not found on CsvOptions
+COPY source_table to 'test_files/scratch/copy/format_table2.csv'
+OPTIONS (
+    unknown_option  false,
+);
+
+
+# Error cases:
+
+# Copy from table with options
+query error DataFusion error: Invalid or Unsupported Configuration: Config value "row_group_size" not found on JsonOptions
+COPY source_table  to 'test_files/scratch/copy/table.json' STORED AS JSON OPTIONS ('format.row_group_size' 55);
+
+# Incomplete statement
+query error DataFusion error: SQL error: ParserError\("Expected: \), found: EOF"\)
+COPY (select col2, sum(col1) from source_table
+
+# Copy from table with non literal
+query error DataFusion error: SQL error: ParserError\("Expected: end of statement or ;, found: \( at Line: 1, Column: 44"\)
+COPY source_table  to '/tmp/table.parquet' (row_group_size 55 + 102);
+
+# Copy using execution.keep_partition_by_columns with an invalid value
+query error DataFusion error: Invalid or Unsupported Configuration: provided value for 'execution.keep_partition_by_columns' was not recognized: "invalid_value"
+COPY source_table  to '/tmp/table.parquet' OPTIONS (execution.keep_partition_by_columns invalid_value);
+
+statement count 0
+create table t;
+
+query TT
+explain COPY (select * from t limit 10) to 'output.csv';
+----
+logical_plan
+01)CopyTo: format=csv output_url=output.csv options: ()
+02)--Limit: skip=0, fetch=10
+03)----TableScan: t projection=[], fetch=10
+physical_plan
+01)DataSinkExec: sink=CsvSink(file_groups=[])
+02)--DataSourceExec: partitions=1, partition_sizes=[0], fetch=10
+
+statement count 0
+drop table t;
+
+# COPY (... UNION ALL ... ORDER BY) must write rows in ORDER BY order when
+# each UNION ALL arm selects a different literal and reads an already sorted
+# input. The literal is constant within each arm but not across arms, so it
+# must stay in the merge key.
+#
+# Earlier versions reported only [ts ASC NULLS LAST] as the merge key in SortPreservingMergeExec due to issues with the
+# constants in the individual partitions.
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 10.0), (2, 20.0), (3, 30.0)) AS v(ts, x) ORDER BY ts)
+TO 'test_files/scratch/copy/union_const_order/sorted.parquet';
+
+statement ok
+CREATE EXTERNAL TABLE union_const_src STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/union_const_order/sorted.parquet';
+
+query TT
+EXPLAIN COPY (
+  SELECT id, ts, x FROM (
+    SELECT 'b' AS id, ts, x FROM union_const_src
+    UNION ALL
+    SELECT 'a' AS id, ts, x FROM union_const_src
+  ) ORDER BY id, ts
+) TO 'test_files/scratch/copy/union_const_order/out.parquet';
+----
+logical_plan
+01)CopyTo: format=parquet output_url=test_files/scratch/copy/union_const_order/out.parquet options: ()
+02)--Sort: id ASC NULLS LAST, ts ASC NULLS LAST
+03)----Union
+04)------Projection: Utf8("b") AS id, union_const_src.ts, union_const_src.x
+05)--------TableScan: union_const_src projection=[ts, x]
+06)------Projection: Utf8("a") AS id, union_const_src.ts, union_const_src.x
+07)--------TableScan: union_const_src projection=[ts, x]
+physical_plan
+01)DataSinkExec: sink=ParquetSink(file_groups=[])
+02)--SortPreservingMergeExec: [id@0 ASC NULLS LAST, ts@1 ASC NULLS LAST]
+03)----UnionExec
+04)------DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/union_const_order/sorted.parquet]]}, projection=[b as id, ts, x], output_ordering=[ts@1 ASC NULLS LAST], file_type=parquet
+05)------DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/union_const_order/sorted.parquet]]}, projection=[a as id, ts, x], output_ordering=[ts@1 ASC NULLS LAST], file_type=parquet
+
+# COPY without ORDER BY does not guarantee preservation of the source ordering,
+# even when the source file is sorted. PostgreSQL also requires explicit ordering:
+# https://www.postgresql.org/docs/current/queries-order.html
+# Check the read-back plan, since the copied rows may still happen to be sorted.
+query I
+COPY (SELECT * FROM union_const_src)
+TO 'test_files/scratch/copy/union_const_order/without_order.parquet';
+----
+3
+
+statement ok
+CREATE EXTERNAL TABLE copy_without_order STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/union_const_order/without_order.parquet';
+
+# Ensure `without_order.parquet` don't have existing order in property, so the plan
+# has explicit SortExec
+query TT
+EXPLAIN SELECT ts FROM copy_without_order ORDER BY ts;
+----
+logical_plan
+01)Sort: copy_without_order.ts ASC NULLS LAST
+02)--TableScan: copy_without_order projection=[ts]
+physical_plan
+01)SortExec: expr=[ts@0 ASC NULLS LAST], preserve_partitioning=[false]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/union_const_order/without_order.parquet]]}, projection=[ts], file_type=parquet, sort_order_for_reorder=[ts@0 ASC NULLS LAST]
+
+query I
+SELECT ts FROM copy_without_order ORDER BY ts;
+----
+1
+2
+3
+
+# Explicit ORDER BY preserves the file's ordering, avoiding a sort on read-back.
+query I
+COPY (SELECT * FROM union_const_src ORDER BY ts)
+TO 'test_files/scratch/copy/union_const_order/with_order.parquet';
+----
+3
+
+statement ok
+CREATE EXTERNAL TABLE copy_with_order STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/union_const_order/with_order.parquet';
+
+# Physical plan has optimized away the SortExec
+query TT
+EXPLAIN SELECT ts FROM copy_with_order ORDER BY ts;
+----
+logical_plan
+01)Sort: copy_with_order.ts ASC NULLS LAST
+02)--TableScan: copy_with_order projection=[ts]
+physical_plan DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/union_const_order/with_order.parquet]]}, projection=[ts], output_ordering=[ts@0 ASC NULLS LAST], file_type=parquet
+
+query I
+SELECT ts FROM copy_with_order ORDER BY ts;
+----
+1
+2
+3
+
+statement ok
+DROP TABLE copy_without_order;
+
+statement ok
+DROP TABLE copy_with_order;
+
+statement ok
+DROP TABLE union_const_src;
+
+# A struct column before the sort key must not shift the recorded sort column
+query I
+COPY (
+  SELECT named_struct('x', i, 'y', i) AS st, i % 3 AS a, i AS b
+  FROM generate_series(1, 6) AS t(i)
+  ORDER BY b
+) TO 'test_files/scratch/copy/struct_before_sort_key/sorted.parquet';
+----
+6
+
+statement ok
+CREATE EXTERNAL TABLE struct_before_sort_key STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/struct_before_sort_key/sorted.parquet';
+
+query I
+SELECT a FROM struct_before_sort_key ORDER BY a;
+----
+0
+0
+1
+1
+2
+2
+
+# The file is not sorted by a, so the physical plan keeps the SortExec
+query TT
+EXPLAIN SELECT a FROM struct_before_sort_key ORDER BY a;
+----
+logical_plan
+01)Sort: struct_before_sort_key.a ASC NULLS LAST
+02)--TableScan: struct_before_sort_key projection=[a]
+physical_plan
+01)SortExec: expr=[a@0 ASC NULLS LAST], preserve_partitioning=[false]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/struct_before_sort_key/sorted.parquet]]}, projection=[a], file_type=parquet, sort_order_for_reorder=[a@0 ASC NULLS LAST]
+
+# The logical plan keeps the Sort, but the file is sorted by b,
+# so the physical plan has no SortExec
+query TT
+EXPLAIN SELECT b FROM struct_before_sort_key ORDER BY b;
+----
+logical_plan
+01)Sort: struct_before_sort_key.b ASC NULLS LAST
+02)--TableScan: struct_before_sort_key projection=[b]
+physical_plan DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/struct_before_sort_key/sorted.parquet]]}, projection=[b], output_ordering=[b@0 ASC NULLS LAST], file_type=parquet
+
+# A struct sort key can't be recorded, so no sort order is written
+query I
+COPY (
+  SELECT named_struct('x', -i, 'y', i) AS st, i % 3 AS a, i AS b
+  FROM generate_series(1, 6) AS t(i)
+  ORDER BY st, b
+) TO 'test_files/scratch/copy/struct_sort_key/sorted.parquet';
+----
+6
+
+statement ok
+CREATE EXTERNAL TABLE struct_sort_key STORED AS PARQUET
+LOCATION 'test_files/scratch/copy/struct_sort_key/sorted.parquet';
+
+query I
+SELECT a FROM struct_sort_key ORDER BY a;
+----
+0
+0
+1
+1
+2
+2
+
+query I
+SELECT b FROM struct_sort_key ORDER BY b;
+----
+1
+2
+3
+4
+5
+6
+
+# No sort order is recorded, so both physical plans keep the SortExec
+query TT
+EXPLAIN SELECT a FROM struct_sort_key ORDER BY a;
+----
+logical_plan
+01)Sort: struct_sort_key.a ASC NULLS LAST
+02)--TableScan: struct_sort_key projection=[a]
+physical_plan
+01)SortExec: expr=[a@0 ASC NULLS LAST], preserve_partitioning=[false]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/struct_sort_key/sorted.parquet]]}, projection=[a], file_type=parquet, sort_order_for_reorder=[a@0 ASC NULLS LAST]
+
+query TT
+EXPLAIN SELECT b FROM struct_sort_key ORDER BY b;
+----
+logical_plan
+01)Sort: struct_sort_key.b ASC NULLS LAST
+02)--TableScan: struct_sort_key projection=[b]
+physical_plan
+01)SortExec: expr=[b@0 ASC NULLS LAST], preserve_partitioning=[false]
+02)--DataSourceExec: file_groups={1 group: [[WORKSPACE_ROOT/datafusion/sqllogictest/test_files/scratch/copy/struct_sort_key/sorted.parquet]]}, projection=[b], file_type=parquet, sort_order_for_reorder=[b@0 ASC NULLS LAST]
+
+statement ok
+DROP TABLE struct_before_sort_key;
+
+statement ok
+DROP TABLE struct_sort_key;

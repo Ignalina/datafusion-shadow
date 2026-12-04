@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+##########
+## INSERT VALUES placeholder tests
+##########
+
+statement ok
+CREATE TABLE placeholder_zero_insert(x BIGINT NULL);
+
+query error DataFusion error: Error during planning: Invalid placeholder, zero is not a valid index: \$0
+EXPLAIN INSERT INTO placeholder_zero_insert VALUES ($0);

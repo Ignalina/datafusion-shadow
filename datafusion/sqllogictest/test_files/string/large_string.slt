@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+include ./init_data.slt.part
+
+# --------------------------------------
+# Setup test tables with different physical string types
+# and repeat tests in `string_query.slt.part`
+# --------------------------------------
+statement ok
+create table test_basic_operator as
+select
+    arrow_cast(column1, 'LargeUtf8') as ascii_1,
+    arrow_cast(column2, 'LargeUtf8') as ascii_2,
+    arrow_cast(column3, 'LargeUtf8') as unicode_1,
+    arrow_cast(column4, 'LargeUtf8') as unicode_2
+from test_source;
+
+statement ok
+create table test_substr as
+select arrow_cast(col1, 'LargeUtf8') as c1 from test_substr_base;
+
+statement ok
+create table test_datetime as
+select
+  arrow_cast(column1, 'LargeUtf8') as ts,
+  arrow_cast(column2, 'LargeUtf8') as d,
+  arrow_cast(column3, 'LargeUtf8') as t
+from test_datetime_base;
+
+
+# select
+query TTTT
+SELECT ascii_1, ascii_2, unicode_1, unicode_2 FROM test_basic_operator
+----
+Andrew X datafusion📊🔥 🔥
+Xiangpeng Xiangpeng datafusion数据融合 datafusion数据融合
+Raphael R datafusionДатаФусион аФус
+under_score un_____core un iść core chrząszcz na łące w 東京都
+percent p%t pan Tadeusz ma iść w kąt Pan Tadeusz ma frunąć stąd w kąt
+(empty) % (empty) (empty)
+(empty) %% (empty) (empty)
+% \% (empty) (empty)
+_ \_ (empty) (empty)
+NULL % NULL NULL
+NULL R NULL 🔥
+
+#
+# common test for string-like functions and operators
+#
+include ./string_query.slt.part
+
+#
+# Clean up
+#
+
+statement ok
+drop table test_basic_operator;
+
+statement ok
+drop table test_substr_base;
+
+statement ok
+drop table test_datetime_base;

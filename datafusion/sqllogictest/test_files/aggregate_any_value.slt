@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+statement ok
+CREATE TABLE any_value_test AS VALUES
+  (1, NULL, NULL),
+  (1, 10, 'first'),
+  (1, 20, 'second'),
+  (2, NULL, NULL),
+  (2, NULL, NULL),
+  (3, 30, 'third');
+
+query B
+SELECT any_value(column2) IN (10, 20) FROM any_value_test;
+----
+true
+
+query IBB rowsort
+SELECT
+  column1,
+  any_value(column2) IN (10, 20, 30),
+  any_value(column3) IN ('first', 'second', 'third')
+FROM any_value_test
+GROUP BY column1;
+----
+1 true true
+2 NULL NULL
+3 true true
+
+query T
+SELECT arrow_typeof(any_value(column3)) FROM any_value_test;
+----
+Utf8
+
+query I
+SELECT any_value(column2) FROM any_value_test WHERE false;
+----
+NULL
+
+query I
+SELECT any_value(column2) FROM any_value_test WHERE column1 = 2;
+----
+NULL

@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+## all operator
+
+# = ALL: true when all elements equal val
+query B
+select 5 = ALL(make_array(5, 5, 5));
+----
+true
+
+query B
+select 5 = ALL(make_array(5, 5, 3));
+----
+false
+
+# <> ALL: true when val differs from every element
+query B
+select 5 <> ALL(make_array(1, 2, 3));
+----
+true
+
+query B
+select 5 <> ALL(make_array(1, 2, 5));
+----
+false
+
+# > ALL: true when val greater than all elements
+query B
+select 10 > ALL(make_array(1, 2, 3));
+----
+true
+
+query B
+select 3 > ALL(make_array(1, 2, 3));
+----
+false
+
+# < ALL: true when val less than all elements
+query B
+select 0 < ALL(make_array(1, 2, 3));
+----
+true
+
+query B
+select 2 < ALL(make_array(1, 2, 3));
+----
+false
+
+# >= ALL: true when val >= all elements
+query B
+select 5 >= ALL(make_array(1, 2, 5));
+----
+true
+
+query B
+select 4 >= ALL(make_array(1, 2, 5));
+----
+false
+
+# <= ALL: true when val <= all elements
+query B
+select 1 <= ALL(make_array(1, 2, 5));
+----
+true
+
+query B
+select 2 <= ALL(make_array(1, 2, 5));
+----
+false
+
+# Empty arrays: all operators return TRUE (vacuous truth)
+query B
+select 5 = ALL(arrow_cast(make_array(), 'List(Int64)'));
+----
+true
+
+query B
+select 5 <> ALL(arrow_cast(make_array(), 'List(Int64)'));
+----
+true
+
+query B
+select 5 > ALL(arrow_cast(make_array(), 'List(Int64)'));
+----
+true
+
+query B
+select 5 < ALL(arrow_cast(make_array(), 'List(Int64)'));
+----
+true
+
+query B
+select 5 >= ALL(arrow_cast(make_array(), 'List(Int64)'));
+----
+true
+
+query B
+select 5 <= ALL(arrow_cast(make_array(), 'List(Int64)'));
+----
+true
+
+# NULL LHS with empty array returns TRUE (vacuous truth)
+query B
+select NULL = ALL(arrow_cast(make_array(), 'List(Int64)'));
+----
+true
+
+# NULL LHS with non-empty array returns NULL
+query B
+select NULL = ALL(make_array(1, 2, 3));
+----
+NULL
+
+query B
+select NULL > ALL(make_array(1, 2, 3));
+----
+NULL
+
+query B
+select NULL <> ALL(make_array(1, 2, 3));
+----
+NULL
+
+# All-NULL arrays: returns NULL
+query B
+select 5 = ALL(make_array(NULL::INT, NULL::INT));
+----
+NULL
+
+query B
+select 5 <> ALL(make_array(NULL::INT, NULL::INT));
+----
+NULL
+
+query B
+select 5 > ALL(make_array(NULL::INT, NULL::INT));
+----
+NULL
+
+query B
+select 5 < ALL(make_array(NULL::INT, NULL::INT));
+----
+NULL
+
+query B
+select 5 >= ALL(make_array(NULL::INT, NULL::INT));
+----
+NULL
+
+query B
+select 5 <= ALL(make_array(NULL::INT, NULL::INT));
+----
+NULL
+
+# Mixed NULL + non-NULL (non-NULL elements satisfy, but NULLs present → NULL)
+query B
+select 5 > ALL(make_array(3, NULL));
+----
+NULL
+
+query B
+select 5 >= ALL(make_array(5, NULL));
+----
+NULL
+
+query B
+select 1 < ALL(make_array(3, NULL));
+----
+NULL
+
+query B
+select 1 <= ALL(make_array(1, NULL));
+----
+NULL
+
+# Mixed NULL + non-NULL (not satisfying condition → FALSE wins over NULL)
+query B
+select 5 > ALL(make_array(6, NULL));
+----
+false
+
+query B
+select 5 < ALL(make_array(3, NULL));
+----
+false
+
+query B
+select 5 = ALL(make_array(5, 3, NULL));
+----
+false
+
+# NULL array input returns NULL
+query B
+select 5 = ALL(NULL::INT[]);
+----
+NULL
+
+query B
+select 5 > ALL(NULL::INT[]);
+----
+NULL
+
+query B
+select 5 < ALL(NULL::INT[]);
+----
+NULL
