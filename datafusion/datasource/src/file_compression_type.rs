@@ -16,11 +16,10 @@ use async_compression::tokio::bufread::{
     BzDecoder as AsyncBzDecoder, BzEncoder as AsyncBzEncoder,
     GzipDecoder as AsyncGzDecoder, GzipEncoder as AsyncGzEncoder,
     XzDecoder as AsyncXzDecoder, XzEncoder as AsyncXzEncoder,
-    ZstdDecoder as AsyncZstdDecoer, ZstdEncoder as AsyncZstdEncoder,
 };
 
 #[cfg(feature = "compression")]
-use async_compression::tokio::write::{BzEncoder, GzipEncoder, XzEncoder, ZstdEncoder};
+use async_compression::tokio::write::{BzEncoder, GzipEncoder, XzEncoder};
 use bytes::Bytes;
 #[cfg(feature = "compression")]
 use bzip2::read::MultiBzDecoder;
@@ -35,8 +34,9 @@ use liblzma::read::XzDecoder;
 use tokio::io::AsyncWrite;
 #[cfg(feature = "compression")]
 use tokio_util::io::{ReaderStream, StreamReader};
+
 #[cfg(feature = "compression")]
-use zstd::Decoder as ZstdDecoder;
+use crate::zstd_stream::{self, ZstdReader, ZstdWriter};
 
 /// Readable file compression type
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,9 +127,7 @@ impl FileCompressionType {
                 .map_err(DataFusionError::from)
                 .boxed(),
             #[cfg(feature = "compression")]
-            ZSTD => ReaderStream::new(AsyncZstdEncoder::new(StreamReader::new(s)))
-                .map_err(DataFusionError::from)
-                .boxed(),
+            ZSTD => zstd_stream::compress_stream(s)?,
             #[cfg(not(feature = "compression"))]
             GZIP | BZIP2 | XZ | ZSTD => {
                 return Err(DataFusionError::NotImplemented(
@@ -185,12 +183,7 @@ impl FileCompressionType {
                 None => Box::new(XzEncoder::new(w)),
             },
             #[cfg(feature = "compression")]
-            ZSTD => match compression_level {
-                Some(level) => {
-                    Box::new(ZstdEncoder::with_quality(w, Level::Precise(level as i32)))
-                }
-                None => Box::new(ZstdEncoder::new(w)),
-            },
+            ZSTD => Box::new(ZstdWriter::try_new(w, compression_level)?),
             #[cfg(not(feature = "compression"))]
             GZIP | BZIP2 | XZ | ZSTD => {
                 // compression_level is not used when compression feature is disabled
@@ -240,14 +233,7 @@ impl FileCompressionType {
                     .boxed()
             }
             #[cfg(feature = "compression")]
-            ZSTD => {
-                let mut decoder = AsyncZstdDecoer::new(StreamReader::new(s));
-                decoder.multiple_members(true);
-
-                ReaderStream::new(decoder)
-                    .map_err(DataFusionError::from)
-                    .boxed()
-            }
+            ZSTD => zstd_stream::decompress_stream(s),
             #[cfg(not(feature = "compression"))]
             GZIP | BZIP2 | XZ | ZSTD => {
                 return Err(DataFusionError::NotImplemented(
@@ -271,10 +257,7 @@ impl FileCompressionType {
             #[cfg(feature = "compression")]
             XZ => Box::new(XzDecoder::new_multi_decoder(r)),
             #[cfg(feature = "compression")]
-            ZSTD => match ZstdDecoder::new(r) {
-                Ok(decoder) => Box::new(decoder),
-                Err(e) => return Err(DataFusionError::External(Box::new(e))),
-            },
+            ZSTD => Box::new(ZstdReader::new(r)),
             #[cfg(not(feature = "compression"))]
             GZIP | BZIP2 | XZ | ZSTD => {
                 return Err(DataFusionError::NotImplemented(

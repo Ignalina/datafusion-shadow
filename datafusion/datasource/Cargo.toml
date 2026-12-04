@@ -19,7 +19,7 @@ all-features = true
 
 [features]
 backtrace = ["datafusion-common/backtrace"]
-compression = ["async-compression", "liblzma", "bzip2", "flate2", "zstd", "tokio-util"]
+compression = ["async-compression", "liblzma", "bzip2", "flate2", "mzstd", "tokio-util"]
 default = ["compression"]
 # Enables protobuf conversions for datasource types, source serialization hooks,
 # and the shared `FileScanConfig` <-> proto conversion. Off by default so
@@ -36,7 +36,6 @@ async-compression = { version = "0.4.40", features = [
     "bzip2",
     "gzip",
     "xz",
-    "zstd",
     "tokio",
 ], optional = true }
 async-trait = { workspace = true }
@@ -59,6 +58,7 @@ glob = { workspace = true }
 itertools = { workspace = true }
 liblzma = { workspace = true, optional = true }
 log = { workspace = true }
+mzstd = { workspace = true, optional = true }
 object_store = { workspace = true }
 parking_lot = { workspace = true }
 pin-project-lite = { workspace = true }
@@ -67,7 +67,6 @@ tempfile = { workspace = true, optional = true }
 tokio = { workspace = true }
 tokio-util = { version = "0.7.17", features = ["io"], optional = true }
 url = { workspace = true }
-zstd = { workspace = true, optional = true }
 
 [dev-dependencies]
 criterion = { workspace = true }

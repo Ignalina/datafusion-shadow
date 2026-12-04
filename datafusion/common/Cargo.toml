@@ -71,7 +71,15 @@ libc = "0.2.185"
 log = { workspace = true }
 num-traits = { workspace = true }
 object_store = { workspace = true, optional = true }
-parquet = { workspace = true, optional = true, default-features = true }
+parquet = { workspace = true, optional = true, features = [
+    "snap",
+    "brotli",
+    "flate2-zlib-rs",
+    "lz4",
+    "zstd-mzstd",
+    "base64",
+    "simdutf8",
+] }
 recursive = { workspace = true, optional = true }
 sqlparser = { workspace = true, optional = true }
 tokio = { workspace = true }

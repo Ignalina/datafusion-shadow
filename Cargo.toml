@@ -84,7 +84,7 @@ arrow = { version = "60.2.0", features = [
 arrow-avro = { version = "60.2.0", default-features = false, features = [
     "deflate",
     "snappy",
-    "zstd",
+    "zstd-mzstd",
     "bzip2",
     "xz",
 ] }
@@ -97,7 +97,7 @@ arrow-flight = { version = "60.2.0", features = [
 # file-spilling have access to all compression codecs.
 arrow-ipc = { version = "60.2.0", default-features = false, features = [
     "lz4",
-    "zstd",
+    "zstd-mzstd",
 ] }
 arrow-ord = { version = "60.2.0", default-features = false }
 arrow-schema = { version = "60.2.0", default-features = false }
@@ -164,6 +164,12 @@ liblzma = { version = "0.4.6", features = ["static"] }
 log = "^0.4"
 loom = "0.7"
 memchr = "2.8.1"
+# The pure-Rust Zstandard implementation; the arrow and parquet crates use it too.
+mzstd = { git = "https://github.com/Ignalina/mzstd-shadow", branch = "speed-dense-sequences", default-features = false, features = [
+    "std",
+    "compression",
+    "decompression",
+] }
 num-traits = { version = "0.2" }
 object_store = { version = "0.14.2", default-features = false }
 parking_lot = "0.13"
@@ -197,7 +203,6 @@ tokio-stream = "0.1"
 tokio-util = "0.7"
 url = "2.5.7"
 uuid = "1.23"
-zstd = { version = "0.14", default-features = false }
 
 # Keep this list sorted alphabetically.
 # See https://github.com/apache/datafusion/issues/18467 for the ongoing effort of
@@ -398,3 +403,24 @@ incremental = false
 [profile.ci-bench]
 inherits = "ci"
 opt-level = 1
+
+# The `zstd-mzstd` feature of the arrow and parquet crates is not released yet.
+[patch.crates-io]
+arrow = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-arith = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-array = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-avro = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-buffer = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-cmp = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-cast = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-csv = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-data = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-flight = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-ipc = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-json = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-ord = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-row = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-schema = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-select = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow-string = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+parquet = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }

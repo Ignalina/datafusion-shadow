@@ -43,6 +43,8 @@ pub mod test_util;
 
 pub mod url;
 pub mod write;
+#[cfg(feature = "compression")]
+mod zstd_stream;
 pub use self::file::as_file_source;
 pub use self::url::ListingTableUrl;
 use crate::file_groups::FileGroup;

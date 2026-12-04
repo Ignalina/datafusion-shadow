@@ -28,7 +28,6 @@ use arrow::array::{self, Array, ArrayRef, Decimal128Builder, Int32Array};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 #[cfg(feature = "compression")]
-use datafusion_common::DataFusionError;
 use datafusion_datasource::TableSchema;
 use datafusion_datasource::source::DataSourceExec;
 
@@ -46,8 +45,6 @@ use flate2::write::GzEncoder;
 #[cfg(feature = "compression")]
 use liblzma::write::XzEncoder;
 use object_store::local_unpartitioned_file;
-#[cfg(feature = "compression")]
-use zstd::Encoder as ZstdEncoder;
 
 pub fn create_table_dual() -> Arc<dyn TableProvider> {
     let dual_schema = Arc::new(Schema::new(vec![
@@ -133,12 +130,7 @@ pub fn partitioned_file_groups(
             #[cfg(feature = "compression")]
             FileCompressionType::XZ => Box::new(XzEncoder::new(file, 9)),
             #[cfg(feature = "compression")]
-            FileCompressionType::ZSTD => {
-                let encoder = ZstdEncoder::new(file, 0)
-                    .map_err(|e| DataFusionError::External(Box::new(e)))?
-                    .auto_finish();
-                Box::new(encoder)
-            }
+            FileCompressionType::ZSTD => Box::new(ZstdFileWriter { file, data: vec![] }),
             #[cfg(feature = "compression")]
             FileCompressionType::BZIP2 => {
                 Box::new(BzEncoder::new(file, BzCompression::default()))
@@ -186,6 +178,36 @@ pub fn partitioned_file_groups(
         .into_iter()
         .map(|f| FileGroup::new(vec![local_unpartitioned_file(f).into()]))
         .collect::<Vec<_>>())
+}
+
+/// Writes what it was given to its file as one Zstandard frame when dropped.
+#[cfg(feature = "compression")]
+struct ZstdFileWriter {
+    file: File,
+    data: Vec<u8>,
+}
+
+#[cfg(feature = "compression")]
+impl Write for ZstdFileWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.data.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(feature = "compression")]
+impl Drop for ZstdFileWriter {
+    fn drop(&mut self) {
+        let frame = mzstd::Compressor::new(Default::default())
+            .unwrap()
+            .compress(&self.data)
+            .unwrap();
+        self.file.write_all(&frame).unwrap();
+    }
 }
 
 pub fn assert_fields_eq(plan: &LogicalPlan, expected: &[&str]) {

@@ -41,7 +41,15 @@ libmimalloc-sys = { version = "0.1", optional = true }
 log = { workspace = true }
 mimalloc = { version = "0.1", optional = true, default-features = false }
 object_store = { workspace = true }
-parquet = { workspace = true, default-features = true }
+parquet = { workspace = true, features = [
+    "snap",
+    "brotli",
+    "flate2-zlib-rs",
+    "lz4",
+    "zstd-mzstd",
+    "base64",
+    "simdutf8",
+] }
 rand = { workspace = true }
 regex.workspace = true
 serde = { version = "1.0.228", features = ["derive"] }
