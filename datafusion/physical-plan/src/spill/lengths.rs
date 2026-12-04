@@ -216,7 +216,9 @@ mod tests {
     use crate::spill::spill_manager::SpillManager;
     use arrow::array::StringArray;
     use arrow::compute::cast;
+    #[cfg(feature = "compression")]
     use arrow_ipc::CompressionType;
+    #[cfg(feature = "compression")]
     use arrow_ipc::writer::{IpcWriteOptions, StreamWriter};
     use datafusion_common::config::SpillCompression;
     use datafusion_execution::runtime_env::RuntimeEnv;
@@ -240,7 +242,7 @@ mod tests {
             ("utf8", utf8),
         ])?;
         let batches = [batch.slice(3, 500), batch.slice(998, 2), batch.slice(0, 0)];
-        for compression in [SpillCompression::Lz4Frame, SpillCompression::Zstd] {
+        for compression in crate::spill::compressed_spill_codecs() {
             let spill_manager = spill_manager(batch.schema(), compression);
             let spill_file = spill_manager
                 .spill_record_batch_and_finish(&batches, "Test")?
@@ -253,6 +255,7 @@ mod tests {
 
     /// The lengths of similar values compress to almost nothing, unlike their
     /// offsets
+    #[cfg(feature = "compression")]
     #[test]
     fn test_spill_lengths_compress() -> Result<()> {
         let schema = Arc::new(Schema::new(vec![Field::new("a", DataType::Utf8, false)]));
@@ -283,6 +286,7 @@ mod tests {
 
     /// Files whose first batch is too small for the lengths to pay off keep
     /// their offsets
+    #[cfg(feature = "compression")]
     #[test]
     fn test_spill_lengths_skipped_for_small_batches() -> Result<()> {
         let schema = Arc::new(Schema::new(vec![Field::new("a", DataType::Utf8, false)]));

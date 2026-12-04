@@ -25,6 +25,10 @@ all-features = true
 workspace = true
 
 [features]
+# zstd for spill files (`SpillCompression::Zstd`), which links the C zstd
+# library. On with the default features of `datafusion`. Without it, lz4 and
+# uncompressed spill files work and zstd is refused with an error.
+compression = ["arrow-ipc/zstd"]
 force_hash_collisions = []
 test_utils = ["arrow/test_utils"]
 tokio_coop = []
@@ -45,10 +49,11 @@ name = "datafusion_physical_plan"
 [dependencies]
 arrow = { workspace = true }
 arrow-data = { workspace = true }
-# Spill IPC writes require lz4 and zstd codec support. Keep these features in
-# sync with the SpillCompression variants in datafusion-common so codec
-# availability is explicit in the crate that owns spill handling.
-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }
+# Spill IPC writes use the lz4 codec, and the zstd codec with the
+# `compression` feature. Keep this in sync with the SpillCompression variants
+# in datafusion-common so codec availability is explicit in the crate that
+# owns spill handling.
+arrow-ipc = { workspace = true, features = ["lz4"] }
 arrow-ord = { workspace = true }
 arrow-schema = { workspace = true }
 arrow-select = { workspace = true }

@@ -93,11 +93,12 @@ arrow-data = { version = "60.2.0", default-features = false }
 arrow-flight = { version = "60.2.0", features = [
     "flight-sql",
 ] }
-# Both codecs are required here to make sure that code paths like
-# file-spilling have access to all compression codecs.
+# lz4 (pure Rust) is always there, so spill files can always be compressed.
+# zstd links the C library: the `compression` feature of
+# `datafusion-physical-plan` (spill files) and of `datafusion-datasource-arrow`
+# (Arrow files) turns it on, as the default features of `datafusion` do.
 arrow-ipc = { version = "60.2.0", default-features = false, features = [
     "lz4",
-    "zstd",
 ] }
 arrow-ord = { version = "60.2.0", default-features = false }
 arrow-schema = { version = "60.2.0", default-features = false }

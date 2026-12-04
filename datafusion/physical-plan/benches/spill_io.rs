@@ -420,11 +420,12 @@ fn bench_spill_compression(c: &mut Criterion) {
     let env = Arc::new(RuntimeEnv::default());
     let mut group = c.benchmark_group("spill_compression");
     let rt = Runtime::new().unwrap();
-    let compressions = vec![
-        SpillCompression::Uncompressed,
-        SpillCompression::Zstd,
-        SpillCompression::Lz4Frame,
-    ];
+    // zstd is timed when this crate's `compression` feature is on.
+    let mut compressions = vec![SpillCompression::Uncompressed];
+    if cfg!(feature = "compression") {
+        compressions.push(SpillCompression::Zstd);
+    }
+    compressions.push(SpillCompression::Lz4Frame);
 
     // Modify these values to change data volume. Note that each batch contains `num_rows` rows.
     let num_batches = 50;

@@ -673,6 +673,17 @@ impl Drop for AsyncIPCStreamWriter {
 /// lengths column outweighs what the lengths save, see [`lengths`]
 const MIN_LENGTHS_ROWS: usize = 128;
 
+/// The codecs spill files can be compressed with in this build: lz4, and
+/// zstd with the `compression` feature.
+#[cfg(test)]
+pub(crate) fn compressed_spill_codecs() -> Vec<SpillCompression> {
+    let mut codecs = vec![SpillCompression::Lz4Frame];
+    if cfg!(feature = "compression") {
+        codecs.push(SpillCompression::Zstd);
+    }
+    codecs
+}
+
 /// Encodes Arrow IPC streams without performing I/O.
 struct IPCStreamEncoder {
     encoder: Option<StreamEncoder>,
@@ -685,19 +696,27 @@ impl IPCStreamEncoder {
     ///
     /// # Codec contract
     ///
-    /// `arrow-ipc` must be compiled with the `lz4` and `zstd` features
-    /// (declared explicitly in `datafusion-physical-plan/Cargo.toml`). If
-    /// those features are absent, `try_with_compression` will return an
-    /// error at runtime for [`SpillCompression::Lz4Frame`] and
-    /// [`SpillCompression::Zstd`] variants. The Cargo dependency keeps this
-    /// contract local and build-visible during Cargo feature resolution,
-    /// rather than relying solely on workspace-level feature unification;
-    /// see #21917.
+    /// `arrow-ipc` is compiled with the `lz4` feature, and with the `zstd`
+    /// feature when the `compression` feature of this crate is on (both
+    /// declared explicitly in `datafusion-physical-plan/Cargo.toml`, so the
+    /// contract is local and build-visible during Cargo feature resolution
+    /// rather than left to workspace-level feature unification; see #21917).
+    /// Without `compression`, [`SpillCompression::Zstd`] is refused here
+    /// with an error that names the feature, before anything is written.
     fn new(
         schema: &Schema,
         spill_compression: SpillCompression,
         first_batch_rows: usize,
     ) -> Result<Self> {
+        if cfg!(not(feature = "compression"))
+            && spill_compression == SpillCompression::Zstd
+        {
+            return datafusion_common::config_err!(
+                "Spill compression 'zstd' requires the `compression` feature of \
+                 datafusion-physical-plan (on by default in `datafusion`); \
+                 use 'lz4_frame' or 'uncompressed', or enable the feature"
+            );
+        }
         let metadata_version = MetadataVersion::V5;
         // Depending on the schema, some array types such as StringViewArray require larger (16 byte in this case) alignment.
         // If the actual buffer layout after IPC read does not satisfy the alignment requirement,
@@ -1994,6 +2013,40 @@ mod tests {
         Ok(())
     }
 
+    /// Without the `compression` feature, zstd is refused by name before
+    /// anything is written; lz4 still works.
+    #[cfg(not(feature = "compression"))]
+    #[tokio::test]
+    async fn test_spill_zstd_needs_the_compression_feature() -> Result<()> {
+        let batch = build_compressible_batch();
+        let schema = batch.schema();
+        let manager = |compression| {
+            let metrics = SpillMetrics::new(&ExecutionPlanMetricsSet::new(), 0);
+            SpillManager::new(
+                Arc::new(RuntimeEnv::default()),
+                metrics,
+                Arc::clone(&schema),
+            )
+            .with_compression_type(compression)
+        };
+        let Err(error) = manager(SpillCompression::Zstd)
+            .spill_record_batch_and_finish(std::slice::from_ref(&batch), "Test")
+        else {
+            panic!("zstd spill must be refused without the `compression` feature");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("Spill compression 'zstd' requires the `compression` feature"),
+            "{error}"
+        );
+        let lz4_spill_file = manager(SpillCompression::Lz4Frame)
+            .spill_record_batch_and_finish(std::slice::from_ref(&batch), "Test")?
+            .unwrap();
+        assert!(lz4_spill_file.path().unwrap().exists());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn test_spill_compression() -> Result<()> {
         let batch = build_compressible_batch();
@@ -2005,56 +2058,40 @@ mod tests {
         // Construct SpillManager
         let env = Arc::new(RuntimeEnv::default());
         let uncompressed_metrics = SpillMetrics::new(&ExecutionPlanMetricsSet::new(), 0);
-        let lz4_metrics = SpillMetrics::new(&ExecutionPlanMetricsSet::new(), 0);
-        let zstd_metrics = SpillMetrics::new(&ExecutionPlanMetricsSet::new(), 0);
         let uncompressed_spill_manager = SpillManager::new(
             Arc::clone(&env),
             uncompressed_metrics,
             Arc::clone(&schema),
         );
-        let lz4_spill_manager =
-            SpillManager::new(Arc::clone(&env), lz4_metrics, Arc::clone(&schema))
-                .with_compression_type(SpillCompression::Lz4Frame);
-        let zstd_spill_manager =
-            SpillManager::new(env, zstd_metrics, Arc::clone(&schema))
-                .with_compression_type(SpillCompression::Zstd);
         let uncompressed_spill_file = uncompressed_spill_manager
             .spill_record_batch_and_finish(&batches, "Test")?
             .unwrap();
-        let lz4_spill_file = lz4_spill_manager
-            .spill_record_batch_and_finish(&batches, "Lz4_Test")?
-            .unwrap();
-        let zstd_spill_file = zstd_spill_manager
-            .spill_record_batch_and_finish(&batches, "ZSTD_Test")?
-            .unwrap();
         assert!(uncompressed_spill_file.path().unwrap().exists());
-        assert!(lz4_spill_file.path().unwrap().exists());
-        assert!(zstd_spill_file.path().unwrap().exists());
-
-        let lz4_spill_size = std::fs::metadata(lz4_spill_file.path().unwrap())?.len();
-        let zstd_spill_size = std::fs::metadata(zstd_spill_file.path().unwrap())?.len();
         let uncompressed_spill_size =
             std::fs::metadata(uncompressed_spill_file.path().unwrap())?.len();
 
-        assert!(uncompressed_spill_size > lz4_spill_size);
-        assert!(uncompressed_spill_size > zstd_spill_size);
+        // lz4, and zstd with the `compression` feature
+        for compression in compressed_spill_codecs() {
+            let metrics = SpillMetrics::new(&ExecutionPlanMetricsSet::new(), 0);
+            let spill_manager =
+                SpillManager::new(Arc::clone(&env), metrics, Arc::clone(&schema))
+                    .with_compression_type(compression);
+            let spill_file = spill_manager
+                .spill_record_batch_and_finish(&batches, &format!("{compression}_Test"))?
+                .unwrap();
+            assert!(spill_file.path().unwrap().exists());
+            let spill_size = std::fs::metadata(spill_file.path().unwrap())?.len();
+            assert!(uncompressed_spill_size > spill_size, "{compression}");
+            validate(
+                &spill_manager,
+                spill_file,
+                num_rows,
+                Arc::clone(&schema),
+                batch_count,
+            )
+            .await?;
+        }
 
-        validate(
-            &lz4_spill_manager,
-            lz4_spill_file,
-            num_rows,
-            Arc::clone(&schema),
-            batch_count,
-        )
-        .await?;
-        validate(
-            &zstd_spill_manager,
-            zstd_spill_file,
-            num_rows,
-            Arc::clone(&schema),
-            batch_count,
-        )
-        .await?;
         validate(
             &uncompressed_spill_manager,
             uncompressed_spill_file,
@@ -3020,10 +3057,21 @@ mod tests {
     #[rstest::rstest]
     #[case(SpillCompression::Uncompressed)]
     #[case(SpillCompression::Lz4Frame)]
-    #[case(SpillCompression::Zstd)]
     #[tokio::test]
     async fn test_spill_prunes_unused_nested_dictionary_values(
         #[case] compression: SpillCompression,
+    ) -> Result<()> {
+        spill_prunes_unused_nested_dictionary_values(compression).await
+    }
+
+    #[cfg(feature = "compression")]
+    #[tokio::test]
+    async fn test_spill_prunes_unused_nested_dictionary_values_zstd() -> Result<()> {
+        spill_prunes_unused_nested_dictionary_values(SpillCompression::Zstd).await
+    }
+
+    async fn spill_prunes_unused_nested_dictionary_values(
+        compression: SpillCompression,
     ) -> Result<()> {
         let values = Arc::new(StructArray::from(vec![
             (

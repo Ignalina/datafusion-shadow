@@ -9,9 +9,8 @@
 
 //! [`ArrowFormat`]: Apache Arrow file format abstractions
 //!
-//! Note: As of DataFusion 54.0.0, the `compression` feature of this crate
-//! is a no-op, only kept for backwards compatibility purposes, and it will
-//! be removed in a future release.
+//! Note: the `compression` feature of this crate enables zstd for Arrow
+//! files (it links the C zstd library). lz4 is always available.
 
 pub mod file_format;
 pub mod source;

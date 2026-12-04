@@ -46,6 +46,7 @@ compression = [
     "zstd",
     "datafusion-datasource-arrow/compression",
     "datafusion-datasource/compression",
+    "datafusion-physical-plan/compression",
 ]
 crypto_expressions = ["datafusion-functions/crypto_expressions"]
 datetime_expressions = ["datafusion-functions/datetime_expressions"]

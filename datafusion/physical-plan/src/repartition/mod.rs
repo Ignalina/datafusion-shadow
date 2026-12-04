@@ -4799,7 +4799,7 @@ mod tests {
             repartition_spill_with_compression(SpillCompression::Uncompressed).await?;
         assert!(uncompressed_rows > 0, "Expected spilling to occur");
 
-        for spill_compression in [SpillCompression::Lz4Frame, SpillCompression::Zstd] {
+        for spill_compression in crate::spill::compressed_spill_codecs() {
             let (rows, bytes) =
                 repartition_spill_with_compression(spill_compression).await?;
             assert_eq!(
