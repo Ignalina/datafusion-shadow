@@ -27,7 +27,6 @@ use datafusion_common::config::CsvOptions;
 use arrow::array::{self, Array, ArrayRef, Decimal128Builder, Int32Array};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
-#[cfg(feature = "compression")]
 use datafusion_datasource::TableSchema;
 use datafusion_datasource::source::DataSourceExec;
 
