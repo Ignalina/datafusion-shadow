@@ -406,21 +406,21 @@ opt-level = 1
 
 # The `zstd-mzstd` feature of the arrow and parquet crates is not released yet.
 [patch.crates-io]
-arrow = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-arith = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-array = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-avro = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-buffer = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-cmp = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-cast = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-csv = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-data = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-flight = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-ipc = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-json = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-ord = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-row = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-schema = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-select = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-arrow-string = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
-parquet = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd" }
+arrow = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-arith = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-array = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-avro = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-buffer = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-cmp = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-cast = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-csv = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-data = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-flight = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-ipc = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-json = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-ord = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-row = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-schema = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-select = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+arrow-string = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
+parquet = { git = "https://github.com/Ignalina/arrow-rs-shadow", branch = "zstd-mzstd-60.2.0" }
