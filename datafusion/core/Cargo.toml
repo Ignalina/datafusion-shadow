@@ -43,7 +43,7 @@ compression = [
     "liblzma",
     "bzip2",
     "flate2",
-    "zstd",
+    "mzstd",
     "datafusion-datasource-arrow/compression",
     "datafusion-datasource/compression",
 ]
@@ -142,16 +142,24 @@ indexmap = { workspace = true }
 itertools = { workspace = true }
 liblzma = { workspace = true, optional = true }
 log = { workspace = true }
+mzstd = { workspace = true, optional = true }
 object_store = { workspace = true }
 parking_lot = { workspace = true }
-parquet = { workspace = true, optional = true, default-features = true }
+parquet = { workspace = true, optional = true, features = [
+    "snap",
+    "brotli",
+    "flate2-zlib-rs",
+    "lz4",
+    "zstd-mzstd",
+    "base64",
+    "simdutf8",
+] }
 serde = { version = "1.0", default-features = false, features = ["derive"], optional = true }
 sqlparser = { workspace = true, optional = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true, features = ["v4", "js"] }
-zstd = { workspace = true, optional = true }
 
 [dev-dependencies]
 async-trait = { workspace = true }
